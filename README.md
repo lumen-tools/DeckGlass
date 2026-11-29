@@ -61,7 +61,7 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 - **[Reshadeck](https://github.com/safijari/Reshadeck)** by safijari and contributors (GPL-3.0): DeckGlass is built on it. The **OLED defringe** pass follows Reshadeck's `DefringSamsungOLEDeck.fx` by safijari.
 - **[libretro slang-shaders](https://github.com/libretro/slang-shaders):** the bundled RetroArch shaders, licensed by their respective authors (see each file).
 - **[Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC)** (GPL-3.0): the bundled Retro Crisis presets; its license is included in the plugin (`shaders/rc/LICENSE`).
-- **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (full text in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
+- **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (`extras/LICENSE-SweetFX.txt`, full text also in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
 - **[glslang](https://github.com/KhronosGroup/glslang)** and **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** (Khronos Group): bundled shader compilers, licenses in `slangfx/bin/licenses/`.
 - **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** and its plugin libraries `@decky/ui` / `@decky/api` (LGPL-2.1).
 - **[react-icons](https://github.com/react-icons/react-icons)** (MIT), with an icon from Google's Material Design Icons (Apache-2.0).
