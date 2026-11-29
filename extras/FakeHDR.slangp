@@ -1,0 +1,9 @@
+shaders = 1
+
+shader0 = shaders/fakehdr.slang
+# Same sampling as ReShade's BackBuffer sampler in the original:
+# bilinear filtering and clamp to edge.
+filter_linear0 = true
+wrap_mode0 = clamp_to_edge
+scale_type0 = source
+scale0 = 1.0

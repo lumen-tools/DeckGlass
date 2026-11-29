@@ -14,6 +14,7 @@ rm -f "$STAGE/dist/"*.map
 cp -r slangfx "$STAGE/"
 cp -r "$1" "$STAGE/shaders/shaders_slang"
 rm -rf "$STAGE/shaders/shaders_slang/"{.git,.github,bezel}
+cp -r extras "$STAGE/shaders/extras"
 if [ $# -ge 2 ]; then
   mkdir -p "$STAGE/shaders/rc"
   cp -r "$2/retro crisis" "$STAGE/shaders/rc/"

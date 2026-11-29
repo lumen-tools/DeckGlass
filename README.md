@@ -17,10 +17,12 @@ gamescope can apply ReShade effects (`.fx`) to the image of the running game. De
 
 ## Shaders
 
-Presets are picked in a file browser, like in RetroArch, with three top folders – **RetroArch**, **Retro_Crisis** and **Custom_Shaders**:
+Presets are picked in a file browser, like in RetroArch, with four top folders – **RetroArch**, **Retro_Crisis**, **Extras** and **Custom_Shaders**:
 
 - **RetroArch:** the [libretro slang-shaders](https://github.com/libretro/slang-shaders). Mega Bezel, HDR shaders, test patterns and source-only folders are hidden.
 - **Retro_Crisis:** the [Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC) presets (GPL-3), including the "720p Steam Deck" folder.
+- **Extras:** presets that come with DeckGlass:
+  - **FakeHDR:** a slang port of FakeHDR from [SweetFX](https://github.com/CeeJayDK/SweetFX) by CeeJay.dk (MIT). It mimics an HDR look – more depth and local contrast – without a depth buffer, for any game. It works at full resolution: set **Manual** pixel size **1**. Sliders: Power, Radius 1, Radius 2 (stronger and brighter).
 - **Custom_Shaders:** your own presets. Copy them – with their folders – to `~/DeckGlass/Custom_Shaders` (e.g. in desktop mode), then reopen the browser. Presets that point to RetroArch's shader folder (`shaders_slang/...`), such as presets saved in RetroArch or a newer Retro Crisis release, find those files in the bundled libretro shaders automatically.
 
 ## Usage
@@ -54,10 +56,21 @@ pnpm install
 
 Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode → "Install Plugin from ZIP").
 
+## Credits
+
+- **[Reshadeck](https://github.com/safijari/Reshadeck)** by safijari and contributors (GPL-3.0): DeckGlass is built on it. The **OLED defringe** pass follows Reshadeck's `DefringSamsungOLEDeck.fx` by safijari.
+- **[libretro slang-shaders](https://github.com/libretro/slang-shaders):** the bundled RetroArch shaders, licensed by their respective authors (see each file).
+- **[Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC)** (GPL-3.0): the bundled Retro Crisis presets; its license is included in the plugin (`shaders/rc/LICENSE`).
+- **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (full text in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
+- **[glslang](https://github.com/KhronosGroup/glslang)** and **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** (Khronos Group): bundled shader compilers, licenses in `slangfx/bin/licenses/`.
+- **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** and its plugin libraries `@decky/ui` / `@decky/api` (LGPL-2.1).
+- **[react-icons](https://github.com/react-icons/react-icons)** (MIT), with an icon from Google's Material Design Icons (Apache-2.0).
+- **[ShaderGlass](https://github.com/mausimus/ShaderGlass)** by mausimus: the inspiration for DeckGlass. DeckGlass contains no ShaderGlass code.
+
 ## Disclaimer
 
-Not affiliated with ShaderGlass (mausimus), Valve, libretro or Retro Crisis; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
+Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
 
 ## License
 
-GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors.
+GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; FakeHDR is MIT (see Credits).

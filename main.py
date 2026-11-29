@@ -52,6 +52,8 @@ STATE_EXT = ".json"
 LIBRARIES = [
     ("RetroArch", BUNDLED_SLANG),
     ("Retro_Crisis", os.path.join(PLUGIN_DIR, "shaders", "rc", "retro crisis")),
+    # Extra presets shipped with DeckGlass (e.g. FakeHDR), from the repo's extras/ folder.
+    ("Extras", os.path.join(PLUGIN_DIR, "shaders", "extras")),
     (CUSTOM_NAME, CUSTOM_DIR),
 ]
 

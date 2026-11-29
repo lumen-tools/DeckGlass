@@ -93,7 +93,8 @@ jobs:
           ZIP="out/DeckGlass-${{ steps.version.outputs.version }}.zip"
           unzip -l "$ZIP" > "$RUNNER_TEMP/list.txt"
           for f in DeckGlass/main.py DeckGlass/dist/index.js DeckGlass/plugin.json DeckGlass/LICENSE \
-                   DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE; do
+                   DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE \
+                   DeckGlass/shaders/extras/FakeHDR.slangp DeckGlass/shaders/extras/shaders/fakehdr.slang; do
             grep -q " $f$" "$RUNNER_TEMP/list.txt" || { echo "::error::$f missing from zip"; exit 1; }
           done
           echo "presets: $(grep -c '\.slangp$' "$RUNNER_TEMP/list.txt")"
