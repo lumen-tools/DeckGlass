@@ -4,8 +4,12 @@ import hashlib
 import json
 import os
 import shutil
+import socket
+import stat
+import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import decky
@@ -31,6 +35,9 @@ CACHE_DIR = os.path.join(decky.DECKY_PLUGIN_RUNTIME_DIR, "cache")
 # Crash guard: exists while a freshly set shader has not yet proven stable.
 GUARD_FILE = os.path.join(SETTINGS_DIR, "pending_shader.json")
 GUARD_SECONDS = 8
+# Every new effect makes gamescope rebuild it inside its compositor (the picture and the Steam
+# menus stop meanwhile). Changes that come quicker than this are merged: the latest one wins.
+SWITCH_GAP = 2.5
 CRASH_MESSAGE = ("gamescope crashed with this shader, so it was turned off. "
                  "Please pick another preset or report the logs.")
 
@@ -103,6 +110,160 @@ PROFILE_KEYS = ("enabled", "preset", "scale_mode", "system", "pixel_size", "game
                 "state")
 # What a save state stores.
 STATE_KEYS = ("preset", "scale_mode", "system", "pixel_size", "game_height", "bilinear", "params")
+
+
+# ---------------------------------------------------------------------- gamescope Wayland
+# Parameters are passed to gamescope as "runtime uniforms" through its gamescope_reshade
+# Wayland protocol. Then changing a parameter only updates a value: gamescope does not have
+# to build the whole effect again. Every rebuild stops gamescope's compositor for a moment,
+# and while a Steam menu is open on top of the game that pause sometimes made the Steam
+# interface hang for minutes (until Steam's web helper crashed and restarted).
+RUNTIME_PREFIX = "deckglass_"
+
+
+class WaylandError(Exception):
+    pass
+
+
+def _wl_str(s):
+    b = s.encode() + b"\0"
+    return struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+
+
+def _wl_array(data):
+    return struct.pack("<I", len(data)) + data + b"\0" * (-len(data) % 4)
+
+
+def _wl_msg(obj, opcode, payload=b""):
+    return struct.pack("<II", obj, ((8 + len(payload)) << 16) | opcode) + payload
+
+
+def _gamescope_sockets():
+    """Wayland sockets of gamescope (gamescope-0, ...) in the user's runtime folder."""
+    dirs = []
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        dirs.append(os.environ["XDG_RUNTIME_DIR"])
+    try:
+        dirs.append(f"/run/user/{os.stat(decky.DECKY_USER_HOME).st_uid}")
+    except OSError:
+        pass
+    found = []
+    for d in dict.fromkeys(dirs):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            if n.startswith("gamescope-") and not n.endswith(".lock"):
+                try:
+                    if stat.S_ISSOCK(os.stat(p).st_mode):
+                        found.append(p)
+                except OSError:
+                    pass
+    return found
+
+
+class _WaylandConn:
+    """Just enough of the Wayland wire protocol to bind gamescope_reshade and set uniforms."""
+
+    def __init__(self, path, timeout=2.0):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect(path)
+        self.buf = b""
+        self.next_id = 2
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def new_id(self):
+        i = self.next_id
+        self.next_id += 1
+        return i
+
+    def send(self, data):
+        self.sock.sendall(data)
+
+    def events(self):
+        """Yields (object, opcode, payload) until the caller stops."""
+        while True:
+            while len(self.buf) >= 8:
+                obj, word = struct.unpack_from("<II", self.buf)
+                size = word >> 16
+                if size < 8:
+                    raise WaylandError("bad message")
+                if len(self.buf) < size:
+                    break
+                payload = self.buf[8:size]
+                self.buf = self.buf[size:]
+                yield obj, word & 0xFFFF, payload
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise WaylandError("gamescope closed the connection")
+            self.buf += chunk
+
+    @staticmethod
+    def _str(payload, off):
+        n = struct.unpack_from("<I", payload, off)[0]
+        s = payload[off + 4:off + 4 + n].rstrip(b"\0").decode(errors="replace")
+        return s, off + 4 + n + (-n % 4)
+
+    def roundtrip(self, on_event=None):
+        """wl_display.sync: returns once gamescope has handled everything sent so far."""
+        cb = self.new_id()
+        self.send(_wl_msg(1, 0, struct.pack("<I", cb)))
+        for obj, op, payload in self.events():
+            if obj == 1 and op == 0:  # wl_display.error
+                _, code = struct.unpack_from("<II", payload)
+                msg, _ = self._str(payload, 8)
+                raise WaylandError(f"protocol error {code}: {msg}")
+            if obj == cb and op == 0:  # wl_callback.done
+                return
+            if on_event:
+                on_event(obj, op, payload)
+
+
+def _reshade_set_uniforms(values):
+    """Sets runtime uniforms <RUNTIME_PREFIX><name> = value (float) in gamescope.
+    values=None only checks that gamescope offers the protocol. Returns True on success."""
+    for path in _gamescope_sockets():
+        conn = None
+        try:
+            conn = _WaylandConn(path)
+            registry = conn.new_id()
+            conn.send(_wl_msg(1, 1, struct.pack("<I", registry)))  # wl_display.get_registry
+            found = {}
+
+            def on_event(obj, op, payload):
+                if obj == registry and op == 0:  # wl_registry.global
+                    name = struct.unpack_from("<I", payload)[0]
+                    iface, off = _WaylandConn._str(payload, 4)
+                    if iface == "gamescope_reshade":
+                        found["name"] = name
+            conn.roundtrip(on_event)
+            if "name" not in found:
+                continue
+            if values is None:
+                return True
+            reshade = conn.new_id()
+            conn.send(_wl_msg(registry, 0, struct.pack("<I", found["name"]) + _wl_str("gamescope_reshade")
+                              + struct.pack("<II", 1, reshade)))  # wl_registry.bind, version 1
+            msgs = b"".join(_wl_msg(reshade, 3, _wl_str(RUNTIME_PREFIX + k) + _wl_array(struct.pack("<f", float(v))))
+                            for k, v in values.items())  # gamescope_reshade.set_uniform_variable
+            conn.send(msgs)
+            conn.roundtrip()
+            conn.send(_wl_msg(reshade, 0))  # gamescope_reshade.destroy
+            return True
+        except (OSError, WaylandError, struct.error) as e:
+            logger.warning(f"gamescope_reshade via {path}: {e}")
+        finally:
+            if conn:
+                conn.close()
+    return False
 
 
 def _xprop_set(value):
@@ -420,7 +581,13 @@ def _clear_guard():
 
 class Plugin:
     settings = dict(DEFAULT_SETTINGS)
-    current_fx = None
+    current_fx = None    # effect gamescope was told to show
+    effect_pids = set()  # gamescope main process(es) at that time
+    pending_fx = None    # effect waiting for SWITCH_GAP to pass
+    switch_task = None
+    last_switch = 0.0
+    built = None         # (signature, fx name) of the last conversion
+    runtime_ok = None    # (gamescope pids, bool): gamescope takes parameters as runtime uniforms
     lock = None
     last_error = None
     in_game = False
@@ -522,13 +689,25 @@ class Plugin:
         return IS_OLED and bool(Plugin.settings.get("oled_defringe"))
 
     @staticmethod
-    def _build(key):
+    def _build(key, runtime=False):
+        """Converts the preset. runtime: parameters become gamescope runtime uniforms, so the
+        effect does not depend on their values. Returns (fx name, parameter list)."""
         path = Plugin._resolve_preset(key)
         if not path:
             raise ConvertError("Preset not found")
         opts = Plugin._options(key)
         opts.defringe = Plugin._defringe()
         opts.bilinear = bool(Plugin._active().get("bilinear", True))
+        opts.runtime_params = RUNTIME_PREFIX if runtime else None
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = None
+        sig = (key, mtime, opts.pixel_size, opts.defringe, opts.bilinear, runtime,
+               None if runtime else tuple(sorted(opts.params.items())))
+        if Plugin.built and Plugin.built[0] == sig and os.path.isfile(os.path.join(SHADERS_DIR, Plugin.built[1])):
+            # same effect as last time (only parameter values changed): nothing to convert
+            return Plugin.built[1], slangfx_build.list_parameters(path, opts.params)
         tag = hashlib.sha1(key.encode()).hexdigest()[:10]
         opts.lut_dir = f"{LUT_ROOT}/{tag}"
         slangfx_build.CACHE_DIR = CACHE_DIR
@@ -539,16 +718,97 @@ class Plugin:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if not os.path.isfile(dst) or os.path.getsize(dst) != os.path.getsize(src):
                 shutil.copyfile(src, dst)
+        Plugin.built = (sig, name)
         return name, plist
 
     @staticmethod
     def _cleanup(keep):
+        """Deletes old effect files, except those in keep (on screen, waiting, last built):
+        gamescope reads the file again when the size of the game picture changes."""
+        keep = {k for k in keep if k}
         for p in Path(SHADERS_DIR).glob(f"{FX_PREFIX}*.fx"):
-            if p.name != keep:
+            if p.name not in keep:
                 try:
                     p.unlink()
                 except OSError:
                     pass
+
+    @staticmethod
+    def _keep():
+        return {Plugin.current_fx, Plugin.pending_fx, Plugin.built[1] if Plugin.built else None}
+
+    @staticmethod
+    def _runtime_supported(pids):
+        """Whether the running gamescope takes parameters as runtime uniforms (checked once
+        per gamescope process)."""
+        if not pids:
+            return False
+        if Plugin.runtime_ok and Plugin.runtime_ok[0] == pids:
+            return Plugin.runtime_ok[1]
+        ok = _reshade_set_uniforms(None)
+        logger.info("gamescope takes parameters without recompiling" if ok else
+                    "gamescope has no gamescope_reshade protocol; parameters are compiled in")
+        Plugin.runtime_ok = (pids, ok)
+        return ok
+
+    # ------------------------------------------------------------------ effect switching
+    @staticmethod
+    async def _set_effect(name, pids=None):
+        """Hands an effect to gamescope (None = no effect). New effects are spaced at least
+        SWITCH_GAP apart; a change that arrives meanwhile replaces the waiting one."""
+        if pids is None:
+            pids = _gamescope_pids()
+        restarted = bool(pids) and pids != Plugin.effect_pids
+        if name is None:
+            Plugin._cancel_switch()
+            _xprop_set(None)
+            Plugin.current_fx = None
+            Plugin.effect_pids = pids
+            _clear_guard()
+            return
+        if name == Plugin.current_fx and not restarted:
+            Plugin._cancel_switch()  # back to what is on screen: drop a waiting change
+            return
+        Plugin.pending_fx = name
+        wait = Plugin.last_switch + SWITCH_GAP - time.monotonic()
+        if wait <= 0 or restarted:
+            Plugin._cancel_switch(keep_pending=True)
+            Plugin._do_switch(pids)
+        elif not (Plugin.switch_task and not Plugin.switch_task.done()):
+            Plugin.switch_task = asyncio.create_task(Plugin._delayed_switch(wait))
+
+    @staticmethod
+    def _cancel_switch(keep_pending=False):
+        if Plugin.switch_task and not Plugin.switch_task.done():
+            Plugin.switch_task.cancel()
+        Plugin.switch_task = None
+        if not keep_pending:
+            Plugin.pending_fx = None
+
+    @staticmethod
+    async def _delayed_switch(wait):
+        try:
+            await asyncio.sleep(wait)
+            async with Plugin.lock:
+                Plugin.switch_task = None
+                if Plugin.pending_fx:
+                    Plugin._do_switch(_gamescope_pids())
+                    await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
+        except asyncio.CancelledError:
+            pass
+
+    @staticmethod
+    def _do_switch(pids):
+        name = Plugin.pending_fx
+        Plugin.pending_fx = None
+        _write_guard(name, pids, Plugin.app_id if Plugin._active() is not Plugin.settings else None)
+        _xprop_set(name)
+        Plugin.last_switch = time.monotonic()
+        if Plugin.guard_task:
+            Plugin.guard_task.cancel()
+        Plugin.guard_task = asyncio.create_task(Plugin._watch_guard(name, pids))
+        Plugin.current_fx = name
+        Plugin.effect_pids = pids
 
     @staticmethod
     async def _apply():
@@ -559,13 +819,10 @@ class Plugin:
             if Plugin._defringe():
                 # no retro shader right now, but the OLED defringe still applies everywhere
                 name = _write_fx(slangfx_build.defringe_only_fx())
-                if name != Plugin.current_fx:
-                    _xprop_set(name)
-                    Plugin.current_fx = name
-                await asyncio.to_thread(Plugin._cleanup, name)
+                await Plugin._set_effect(name)
+                await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
             else:
-                _xprop_set(None)
-                Plugin.current_fx = None
+                await Plugin._set_effect(None)
             _clear_guard()
             plist = []
             path = Plugin._resolve_preset(s.get("preset"))
@@ -576,8 +833,17 @@ class Plugin:
                     logger.exception("list parameters")
             return {"ok": True, "params": plist, "warning": Plugin.last_error}
         key = s["preset"]
+        pids = await asyncio.to_thread(_gamescope_pids)
+        runtime = await asyncio.to_thread(Plugin._runtime_supported, pids)
         try:
-            name, plist = await asyncio.to_thread(Plugin._build, key)
+            name, plist = await asyncio.to_thread(Plugin._build, key, runtime)
+            if runtime:
+                # values first, so the effect shows them from its first frame on
+                values = {p["name"]: p["value"] for p in plist}
+                if not await asyncio.to_thread(_reshade_set_uniforms, values):
+                    logger.warning("could not pass parameters to gamescope; compiling them in")
+                    Plugin.runtime_ok = (pids, False)
+                    name, plist = await asyncio.to_thread(Plugin._build, key, False)
         except ConvertError as e:
             Plugin.last_error = f"Conversion failed: {e}"
             logger.error(f"convert {key}: {e}")
@@ -586,16 +852,9 @@ class Plugin:
             Plugin.last_error = f"Internal error ({type(e).__name__}): {e}"
             logger.exception(f"convert {key}")
             return {"ok": False, "error": Plugin.last_error, "params": []}
-        if name != Plugin.current_fx:
-            pids = _gamescope_pids()
-            _write_guard(name, pids, Plugin.app_id if Plugin._active() is not Plugin.settings else None)
-            _xprop_set(name)
-            if Plugin.guard_task:
-                Plugin.guard_task.cancel()
-            Plugin.guard_task = asyncio.create_task(Plugin._watch_guard(name, pids))
-        Plugin.current_fx = name
+        await Plugin._set_effect(name, pids)
         Plugin.last_error = None
-        await asyncio.to_thread(Plugin._cleanup, name)
+        await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
         return {"ok": True, "params": plist}
 
     @staticmethod
@@ -611,8 +870,7 @@ class Plugin:
                 Plugin._active()["enabled"] = False
                 Plugin._save()
                 Plugin.last_error = CRASH_MESSAGE
-                Plugin.current_fx = None
-                _xprop_set(None)
+                await Plugin._set_effect(None)
         _clear_guard()
 
     async def update_settings(self, changes):
@@ -800,6 +1058,9 @@ class Plugin:
         logger.info("DeckGlass ready")
 
     async def _unload(self):
+        for t in (Plugin.switch_task, Plugin.guard_task):
+            if t and not t.done():
+                t.cancel()
         _xprop_set(None)
 
     async def _uninstall(self):

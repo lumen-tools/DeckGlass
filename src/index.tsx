@@ -507,7 +507,7 @@ function Content() {
         </PanelSectionRow>
         <PanelSectionRow>
           <div style={{ fontSize: "11px", opacity: 0.6 }}>
-            Turning the shader on/off or changing settings/parameters can freeze the system for a while.
+            Turning the shader on/off or choosing another preset pauses the picture for a moment. Parameters apply live.
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
