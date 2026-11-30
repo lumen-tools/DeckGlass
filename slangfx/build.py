@@ -215,7 +215,7 @@ def _fix_matrix_ternary(code):
 
 class Options:
     def __init__(self, native=None, pixel_size=None, params=None, lut_dir="slangfx", defringe=False,
-                 bilinear=True, bars=False):
+                 bilinear=True, bars=False, runtime_params=None):
         """native: (w, h) of the emulated system; the source image is assumed to be
         scaled to fit the screen (aspect preserved, non-integer). pixel_size: manual
         factor (screen pixels per source pixel). Either may be None -> pixel_size 1."""
@@ -228,6 +228,12 @@ class Options:
         # native=(w, h): w may be 0 for "height only" (TV systems: 240 or 480 lines).
         # bars: the emulator draws a 720-line picture with bars into a taller buffer.
         self.bars = bars
+        # runtime_params: None -> parameters are compile-time constants (every change means
+        # a new effect that gamescope has to compile). A string -> parameters become uniforms
+        # whose values gamescope takes from its "gamescope_reshade" Wayland protocol under the
+        # key <runtime_params><name>; the effect text then no longer depends on the values,
+        # so changing a parameter needs no recompile. The preset's default is the fallback.
+        self.runtime_params = runtime_params
 
 
 class PassInfo:
@@ -424,11 +430,13 @@ def _convert(preset, options, wd):
 
     # ---- parameters ----------------------------------------------------------------------------
     param_values = {}
+    param_defaults = {}
     for name in param_order:
         prm = params[name]
         v = prm.default
         if name in preset.overrides:
             v = preset.overrides[name]
+        param_defaults[name] = v
         if name in options.params:
             v = float(options.params[name])
         param_values[name] = v
@@ -480,7 +488,11 @@ def _convert(preset, options, wd):
     out.extend(SAFE_POW.splitlines())
     w("")
     for name in param_order:
-        w(f"static const float PRM_{name} = {_fmt_float(param_values[name])};")
+        if options.runtime_params is not None:
+            d = _fmt_float(param_defaults[name])
+            w(f'uniform float PRM_{name} < source = "{options.runtime_params}{name}"; defaultValue = {d}; > = {d};')
+        else:
+            w(f"static const float PRM_{name} = {_fmt_float(param_values[name])};")
     w("")
 
     # textures

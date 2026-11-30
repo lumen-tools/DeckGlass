@@ -17,7 +17,8 @@ gamescope can apply ReShade effects (`.fx`) to the image of the running game. De
 - Multiple passes, aliases, feedback, `OriginalHistory`, LUT textures and parameters are supported.
 - **Source resolution:** the first pass scales the game image down to the source resolution the shader works with. Choose **240p** (NES, SNES, Mega Drive, PS1, N64, Saturn, Arcade), **480i/p** (PS2, GameCube, Wii, Dreamcast) or a handheld, then **720p** or **800p** values (240p: 3× / 3.3×, 480i/p: 1.5× / 1.7×). Try both and see what looks better for each game and shader – 720p values usually give the most even scanlines. A manual pixel size is available too.
 - **Bilinear filtering** (on by default): when the game image is scaled down to the source resolution, DeckGlass averages the whole area of each original pixel. On a picture the emulator scaled up without filtering, this gives the same result as "bilinear filtering in the emulator" – the trick that brings ShaderGlass closest to RetroArch – and removes the mosaic pattern. At pixel size 1 the picture is passed through unchanged. Can be turned off, also per game.
-- Every change writes a new `.fx` that gamescope loads immediately.
+- A new preset, source resolution or filter setting writes a new `.fx` that gamescope loads. **Parameters** are passed to gamescope as live values (gamescope's `gamescope_reshade` protocol): changing a slider updates the picture without rebuilding the effect. On a gamescope without that protocol, parameters are compiled into the `.fx` as before.
+- Effect changes that come in quick succession are merged: gamescope gets at most one new effect every 2.5 seconds, the latest choice wins.
 
 ## Shaders
 
@@ -50,7 +51,7 @@ Presets are picked in a file browser, like in RetroArch, with six top folders �
 
 ## Limitations
 
-- Whenever the active shader changes in a game (turned on, another preset, new parameters …), gamescope compiles it and the whole picture pauses until it is done – a moment for small shaders, longer for big ones like Retro Crisis or Lola Retro. The plugin shows a short hint about this below Enable shader. Best set the shader up before starting the game.
+- Whenever the active shader changes in a game (turned on, another preset, another source resolution …), gamescope compiles it and the whole picture pauses until it is done – a moment for small shaders, longer for big ones like Retro Crisis or Lola Retro. The plugin shows a short hint about this below Enable shader. Best set the shader up before starting the game.
 - CRT masks (aperture grille, slot mask) are designed for RGB-stripe LCDs and can look tinted on the Deck OLED, just like in RetroArch. Pick a different mask type in the preset parameters if that happens.
 - Screenshots do not include the shader.
 - Heavy presets (e.g. crt-royale) cost a lot of GPU time.
