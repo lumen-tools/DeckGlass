@@ -4,6 +4,8 @@ A Decky plugin that puts **RetroArch shaders (slang presets)** on top of the who
 
 **Comes with [Lola Retro](https://github.com/zoran123456/lola-retro)** – a CRT shader that simulates the whole analog chain (console video encoder → cable → TV decoder → electron beam → phosphor mask → glass), with ready-made presets for every classic system and TV. Built in and ready to use, next to Retro Crisis and the full RetroArch library.
 
+**Also comes with CRT Vibe** – a CRT look for modern, high-resolution games (phosphor mask, glow and a gently curved screen that keep the game sharp), from the ReShade presets by Vilithos, ported to slang. Use it at pixel size 1.
+
 ## How it works
 
 gamescope can apply ReShade effects (`.fx`) to the image of the running game. DeckGlass converts RetroArch presets (`.slangp`) into such an effect, right on the Deck:
@@ -14,12 +16,12 @@ gamescope can apply ReShade effects (`.fx`) to the image of the running game. De
 
 - Multiple passes, aliases, feedback, `OriginalHistory`, LUT textures and parameters are supported.
 - **Source resolution:** the first pass scales the game image down to the source resolution the shader works with. Choose **240p** (NES, SNES, Mega Drive, PS1, N64, Saturn, Arcade), **480i/p** (PS2, GameCube, Wii, Dreamcast) or a handheld, then **720p** or **800p** values (240p: 3× / 3.3×, 480i/p: 1.5× / 1.7×). Try both and see what looks better for each game and shader – 720p values usually give the most even scanlines. A manual pixel size is available too.
-- **Bilinear filtering** (on by default): when the game image is scaled down to the source resolution, DeckGlass averages the whole area of each original pixel. On a picture the emulator scaled up without filtering, this gives the same result as "bilinear filtering in the emulator" – the trick that brings ShaderGlass closest to RetroArch – and removes the mosaic pattern. Can be turned off, also per game.
+- **Bilinear filtering** (on by default): when the game image is scaled down to the source resolution, DeckGlass averages the whole area of each original pixel. On a picture the emulator scaled up without filtering, this gives the same result as "bilinear filtering in the emulator" – the trick that brings ShaderGlass closest to RetroArch – and removes the mosaic pattern. At pixel size 1 the picture is passed through unchanged. Can be turned off, also per game.
 - Every change writes a new `.fx` that gamescope loads immediately.
 
 ## Shaders
 
-Presets are picked in a file browser, like in RetroArch, with five top folders – **RetroArch**, **Retro_Crisis**, **Lola_Retro**, **Extras** and **Custom_Shaders**:
+Presets are picked in a file browser, like in RetroArch, with six top folders – **RetroArch**, **Retro_Crisis**, **Lola_Retro**, **CRT_Vibe**, **Extras** and **Custom_Shaders**:
 
 - **RetroArch:** the [libretro slang-shaders](https://github.com/libretro/slang-shaders). Mega Bezel, HDR shaders, test patterns and source-only folders are hidden.
 - **Retro_Crisis:** the [Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC) presets (GPL-3), including the "720p Steam Deck" folder.
@@ -28,6 +30,11 @@ Presets are picked in a file browser, like in RetroArch, with five top folders �
   - **curved** and **flat:** the same by device (consumer TV on composite or SCART RGB, Trinitron, studio monitor, PC monitor, Amiga 1084S …).
   - **lite** and **super-lite:** the same presets, about two and three times as fast. On the Steam Deck these are the best choice if a full preset stutters.
   - The HDR presets of Lola Retro are not included: they write HDR10 themselves, and the picture DeckGlass passes to gamescope is SDR, so they would look grey and flat.
+- **CRT_Vibe:** the **CRT Vibe** presets by [Vilithos](https://www.youtube.com/watch?v=ImigqkNQC98), made for ReShade and ported to slang for DeckGlass, WinGlass and MacGlass (repo folder `crt-vibe/`). A CRT look for **modern games**: crt-royale's phosphor mask, halation and bloom, a gently curved screen, sharpening and soft glow – the game stays sharp and keeps its colors.
+  - Set **Manual** pixel size **1**: the presets work on the full picture, the mask is drawn on the screen's own pixels.
+  - **grille**, **slots** and **shadow** are the three mask types (aperture grille, slot mask, shadow mask); **3d-modern**, **3d-retro**, **2d-modern** and **pixelart** say which kind of game a preset is tuned for; **notexture-any-game** fits any game.
+  - About 30 passes, like the ReShade original: in demanding games the frame rate can drop.
+  - Three effects of the originals could not be shipped because of their licenses (AmbientLight, dh_undither, KNN Denoise); CRT Vibe uses own replacements that were matched to them. Compared pixel by pixel with the original ReShade presets, the port differs on average by less than half a step of 255. Details in `crt-vibe/README.md`.
 - **Extras:** presets that come with DeckGlass:
   - **FakeHDR:** a slang port of FakeHDR from [SweetFX](https://github.com/CeeJayDK/SweetFX) by CeeJay.dk (MIT). It mimics an HDR look – more depth and local contrast – without a depth buffer, for any game. It works at full resolution: set **Manual** pixel size **1**. Sliders: Power, Radius 1, Radius 2 (stronger and brighter).
 - **Custom_Shaders:** your own presets. Copy them – with their folders – to `~/DeckGlass/Custom_Shaders` (e.g. in desktop mode), then reopen the browser. Presets that point to RetroArch's shader folder (`shaders_slang/...`), such as presets saved in RetroArch or a newer Retro Crisis release, find those files in the bundled libretro shaders automatically.
@@ -69,6 +76,7 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 - **[libretro slang-shaders](https://github.com/libretro/slang-shaders):** the bundled RetroArch shaders, licensed by their respective authors (see each file).
 - **[Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC)** (GPL-3.0): the bundled Retro Crisis presets; its license is included in the plugin (`shaders/rc/LICENSE`).
 - **[Lola Retro](https://github.com/zoran123456/lola-retro)** by Zoki (MIT): the bundled Lola Retro presets (without the HDR presets); its license is included in the plugin (`shaders/lola-retro/LICENSE`).
+- **CRT Vibe** presets by **Vilithos** (<https://www.youtube.com/watch?v=ImigqkNQC98>), ported to slang (unofficial, not affiliated with him). The port contains crt-royale-reshade by Alex Gunter / crt-royale by TroggleMonkey (GPL-2.0-or-later), LumaSharpen from SweetFX by CeeJay.dk (MIT), Dither and NeoBloom from FXShaders by Lucas Melo (MIT), Deband by Niklas Haas / JPulowski (MIT), Bessel_Bloom from Insane-Shaders by Lord of Lunacy (CC0) with parts of Kino/Bloom by Keijiro Takahashi (MIT), and own code (MIT). The licenses are included in the plugin (`shaders/crt-vibe/licenses/`).
 - **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (`extras/LICENSE-SweetFX.txt`, full text also in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
 - **[glslang](https://github.com/KhronosGroup/glslang)** and **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** (Khronos Group): bundled shader compilers, licenses in `slangfx/bin/licenses/`.
 - **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** and its plugin libraries `@decky/ui` / `@decky/api` (LGPL-2.1).
@@ -77,8 +85,8 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 
 ## Disclaimer
 
-Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, Lola Retro, SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
+Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, Lola Retro, Vilithos (CRT Vibe), SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
 
 ## License
 
-GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; Lola Retro and FakeHDR are MIT (see Credits).
+GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; Lola Retro and FakeHDR are MIT, CRT Vibe is a mix of GPL-2.0-or-later, MIT and CC0 (see Credits).

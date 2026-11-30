@@ -54,6 +54,8 @@ LIBRARIES = [
     ("Retro_Crisis", os.path.join(PLUGIN_DIR, "shaders", "rc", "retro crisis")),
     # Lola Retro by Zoki (MIT), https://github.com/zoran123456/lola-retro (without the HDR presets)
     ("Lola_Retro", os.path.join(PLUGIN_DIR, "shaders", "lola-retro")),
+    # CRT Vibe by Vilithos, ported from ReShade (repo folder crt-vibe/), for modern games at pixel size 1
+    ("CRT_Vibe", os.path.join(PLUGIN_DIR, "shaders", "crt-vibe")),
     # Extra presets shipped with DeckGlass (e.g. FakeHDR), from the repo's extras/ folder.
     ("Extras", os.path.join(PLUGIN_DIR, "shaders", "extras")),
     (CUSTOM_NAME, CUSTOM_DIR),

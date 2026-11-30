@@ -97,10 +97,11 @@ jobs:
       - name: Check presets with gamescope's effect compiler
         if: steps.version.outputs.exists == 'false'
         # gamescope silently ignores an effect its ReShade compiler rejects, so every bundled
-        # Lola Retro system preset and samples of the others must compile (as DeckGlass converts them)
+        # Lola Retro system preset, samples of the others and every CRT Vibe preset must compile
+        # (as DeckGlass converts them)
         run: |
           L="$RUNNER_TEMP/lola-retro/shaders/lola-retro"
-          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp
+          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp crt-vibe/*.slangp
           tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" \
             "$L"/systems/curved/*.slangp "$L"/systems/flat/*.slangp "$L"/curved/*.slangp \
             "$L"/lite/systems/curved/snes.slangp "$L"/lite/flat/consumer-tv-composite.slangp \
@@ -119,11 +120,13 @@ jobs:
                    DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE \
                    DeckGlass/shaders/extras/FakeHDR.slangp DeckGlass/shaders/extras/shaders/fakehdr.slang \
                    DeckGlass/shaders/lola-retro/LICENSE DeckGlass/shaders/lola-retro/systems/curved/snes.slangp \
-                   DeckGlass/shaders/lola-retro/shaders/crt.slang; do
+                   DeckGlass/shaders/lola-retro/shaders/crt.slang \
+                   DeckGlass/shaders/crt-vibe/grille-3d-modern.slangp DeckGlass/shaders/crt-vibe/shaders/cv-royale.inc \
+                   DeckGlass/shaders/crt-vibe/licenses/LICENSE-crt-royale.txt; do
             grep -q " $f$" "$RUNNER_TEMP/list.txt" || { echo "::error::$f missing from zip"; exit 1; }
           done
           if grep -q "DeckGlass/shaders/lola-retro/hdr/" "$RUNNER_TEMP/list.txt"; then echo "::error::Lola Retro HDR presets must not be bundled"; exit 1; fi
-          echo "presets: $(grep -c '\.slangp$' "$RUNNER_TEMP/list.txt"), Lola Retro: $(grep -c 'lola-retro/.*\.slangp$' "$RUNNER_TEMP/list.txt")"
+          echo "presets: $(grep -c '\.slangp$' "$RUNNER_TEMP/list.txt"), Lola Retro: $(grep -c 'lola-retro/.*\.slangp$' "$RUNNER_TEMP/list.txt"), CRT Vibe: $(grep -c 'crt-vibe/.*\.slangp$' "$RUNNER_TEMP/list.txt")"
 
       - name: Publish release
         if: steps.version.outputs.exists == 'false'

@@ -1,0 +1,257 @@
+shaders = 31
+
+shader0 = shaders/cv-dither.slang
+filter_linear0 = true
+scale_type0 = viewport
+scale0 = 1.0
+
+shader1 = shaders/cv-lumasharpen.slang
+filter_linear1 = true
+scale_type1 = viewport
+scale1 = 1.0
+
+shader2 = shaders/cv-undither.slang
+alias2 = NB_IN
+filter_linear2 = true
+scale_type2 = viewport
+scale2 = 1.0
+
+shader3 = shaders/cv-neobloom-down.slang
+filter_linear3 = true
+scale_type3 = absolute
+scale_x3 = 1024
+scale_y3 = 1024
+float_framebuffer3 = true
+
+shader4 = shaders/cv-mip.slang
+alias4 = NB_MIP1
+filter_linear4 = true
+scale_type4 = absolute
+scale_x4 = 512
+scale_y4 = 512
+float_framebuffer4 = true
+
+shader5 = shaders/cv-mip.slang
+alias5 = NB_MIP2
+filter_linear5 = true
+scale_type5 = absolute
+scale_x5 = 256
+scale_y5 = 256
+float_framebuffer5 = true
+
+shader6 = shaders/cv-mip.slang
+alias6 = NB_MIP3
+filter_linear6 = true
+scale_type6 = absolute
+scale_x6 = 128
+scale_y6 = 128
+float_framebuffer6 = true
+
+shader7 = shaders/cv-mip.slang
+filter_linear7 = true
+scale_type7 = absolute
+scale_x7 = 64
+scale_y7 = 64
+float_framebuffer7 = true
+
+shader8 = shaders/cv-mip.slang
+alias8 = NB_MIP5
+filter_linear8 = true
+scale_type8 = absolute
+scale_x8 = 32
+scale_y8 = 32
+float_framebuffer8 = true
+
+shader9 = shaders/cv-mip.slang
+filter_linear9 = true
+scale_type9 = absolute
+scale_x9 = 16
+scale_y9 = 16
+float_framebuffer9 = true
+
+shader10 = shaders/cv-mip.slang
+alias10 = NB_MIP7
+filter_linear10 = true
+scale_type10 = absolute
+scale_x10 = 8
+scale_y10 = 8
+float_framebuffer10 = true
+
+shader11 = shaders/cv-neobloom-split.slang
+filter_linear11 = true
+scale_type11 = viewport
+scale11 = 0.5
+float_framebuffer11 = true
+
+shader12 = shaders/cv-neobloom-blurx.slang
+filter_linear12 = true
+scale_type12 = source
+scale12 = 1.0
+float_framebuffer12 = true
+
+shader13 = shaders/cv-neobloom-blury.slang
+filter_linear13 = true
+scale_type13 = source
+scale13 = 1.0
+float_framebuffer13 = true
+
+shader14 = shaders/cv-neobloom-blend.slang
+alias14 = AG_IN
+filter_linear14 = true
+scale_type14 = viewport
+scale14 = 1.0
+
+shader15 = shaders/cv-ambient-scene.slang
+filter_linear15 = true
+scale_type15 = absolute
+scale_x15 = 32
+scale_y15 = 32
+float_framebuffer15 = true
+
+shader16 = shaders/cv-ambient-average.slang
+alias16 = AG_SCENE
+filter_linear16 = true
+scale_type16 = absolute
+scale_x16 = 2
+scale_y16 = 2
+float_framebuffer16 = true
+
+shader17 = shaders/cv-ambient-bright.slang
+filter_linear17 = true
+scale_type17 = viewport
+scale17 = 0.0625
+float_framebuffer17 = true
+
+shader18 = shaders/cv-ambient-blur-h.slang
+filter_linear18 = true
+scale_type18 = source
+scale18 = 1.0
+float_framebuffer18 = true
+
+shader19 = shaders/cv-ambient-blur-v.slang
+filter_linear19 = true
+scale_type19 = source
+scale19 = 1.0
+float_framebuffer19 = true
+
+shader20 = shaders/cv-ambient-blend.slang
+alias20 = CV_ROYALE_IN
+filter_linear20 = true
+scale_type20 = viewport
+scale20 = 1.0
+
+shader21 = shaders/cv-royale-approx-v.slang
+filter_linear21 = true
+scale_type_x21 = viewport
+scale_x21 = 1.0
+scale_type_y21 = viewport
+scale_y21 = 0.25
+float_framebuffer21 = true
+
+shader22 = shaders/cv-royale-approx-h.slang
+alias22 = CV_APPROX
+filter_linear22 = true
+scale_type22 = viewport
+scale22 = 0.25
+float_framebuffer22 = true
+
+shader23 = shaders/cv-royale-blur-v.slang
+filter_linear23 = true
+scale_type23 = source
+scale23 = 1.0
+float_framebuffer23 = true
+
+shader24 = shaders/cv-royale-blur-h.slang
+alias24 = CV_HALATION
+filter_linear24 = true
+scale_type24 = source
+scale24 = 1.0
+float_framebuffer24 = true
+
+shader25 = shaders/cv-royale-mask.slang
+alias25 = CV_MASKED
+filter_linear25 = true
+scale_type25 = viewport
+scale25 = 1.0
+float_framebuffer25 = true
+
+shader26 = shaders/cv-royale-brightpass.slang
+alias26 = CV_BRIGHT
+filter_linear26 = true
+scale_type26 = viewport
+scale26 = 1.0
+float_framebuffer26 = true
+
+shader27 = shaders/cv-royale-bloom-v.slang
+filter_linear27 = true
+scale_type27 = viewport
+scale27 = 1.0
+float_framebuffer27 = true
+
+shader28 = shaders/cv-royale-bloom-h.slang
+filter_linear28 = true
+scale_type28 = viewport
+scale28 = 1.0
+float_framebuffer28 = true
+
+shader29 = shaders/cv-royale-geometry.slang
+filter_linear29 = true
+scale_type29 = viewport
+scale29 = 1.0
+
+shader30 = shaders/cv-deband.slang
+filter_linear30 = true
+scale_type30 = viewport
+scale30 = 1.0
+
+CV_AG_ADAPT = "0.7"
+CV_AG_BLACK_LEVEL = "4"
+CV_AG_DIRT = "1"
+CV_AG_INTENSITY = "1"
+CV_AG_TINT = "1"
+CV_BLOOM_EXCESS = "0.2"
+CV_BLOOM_UNDER = "0.4"
+CV_BORDER_COMPRESS = "4.5"
+CV_BORDER_DARK = "2"
+CV_BORDER_SIZE = "0.03"
+CV_CONTRAST = "1"
+CV_DEBAND_RANGE = "24"
+CV_DEBAND_T1 = "0.007"
+CV_DEBAND_T2 = "0.04"
+CV_DIFFUSION = "0.03"
+CV_DITHER = "0.3"
+CV_DITHER_MODE = "0"
+CV_DITHER_QUANT = "0"
+CV_GEOM_MODE = "1"
+CV_GEOM_RADIUS = "2.5"
+CV_GEOM_VIEW_DIST = "2"
+CV_HALATION = "0.01"
+CV_MASK_TYPE = "1"
+CV_NB_INTENSITY = "0.001"
+CV_NB_MAX_BRIGHTNESS = "75"
+CV_NB_MEAN = "0.326"
+CV_NB_MODE = "1"
+CV_NB_PADDING = "0.029"
+CV_NB_SATURATION = "2.5"
+CV_NB_SIGMA = "4"
+CV_NB_VARIANCE = "1.079"
+CV_OVERSCAN_X = "1"
+CV_OVERSCAN_Y = "1"
+CV_PHOS_OFFSET_B = "0"
+CV_PHOS_OFFSET_G = "0"
+CV_PHOS_OFFSET_R = "0"
+CV_PHOS_SHARP_X = "3"
+CV_PHOS_SHARP_Y = "3"
+CV_PHOS_THICK_X = "0.37"
+CV_PHOS_THICK_Y = "0.37"
+CV_SHARP_BIAS = "1"
+CV_SHARP_CLAMP = "0.035"
+CV_SHARP_PATTERN = "0"
+CV_SHARP_STRENGTH = "0.345"
+CV_TRIAD_HEIGHT = "0.9"
+CV_TRIAD_WIDTH = "4"
+CV_UNDITHER_HUE = "0.2"
+CV_UNDITHER_KEEP_HUE = "1"
+CV_UNDITHER_LUM = "0.05"
+CV_UNDITHER_RADIUS = "4"
+CV_UNDITHER_SAT = "0.35"

@@ -16,6 +16,9 @@ cp -r slangfx "$STAGE/"
 cp -r "$1" "$STAGE/shaders/shaders_slang"
 rm -rf "$STAGE/shaders/shaders_slang/"{.git,.github,bezel}
 cp -r extras "$STAGE/shaders/extras"
+# CRT Vibe (slang port of Vilithos' ReShade presets), from the repo folder crt-vibe/
+cp -r crt-vibe "$STAGE/shaders/crt-vibe"
+rm -rf "$STAGE/shaders/crt-vibe/tools"
 if [ $# -ge 3 ]; then
   cp -r "$3/shaders/lola-retro" "$STAGE/shaders/lola-retro"
   # HDR presets write HDR10 themselves; gamescope's ReShade output is SDR, so they would look grey

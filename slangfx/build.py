@@ -523,7 +523,8 @@ def _convert(preset, options, wd):
         # point sampling" (box * box = tent): misaligned samples blend smoothly instead
         # of jumping to a neighbouring pixel, which removes the mosaic pattern.
         w("    float2 fp = float2(BUFFER_WIDTH, BUFFER_HEIGHT) / float2(SFX_ORIG_W, SFX_ORIG_H);")
-        w("    int n = clamp(int(ceil(max(fp.x, fp.y))), 2, 8);")
+        # No downscale (pixel size 1): read each pixel as it is, otherwise 2..8 taps per axis.
+        w("    int n = max(fp.x, fp.y) <= 1.001 ? 1 : clamp(int(ceil(max(fp.x, fp.y))), 2, 8);")
         w("    float2 stp = fp / float(n) * float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT);")
         w("    float3 acc = 0.0;")
         w("    [loop] for (int j = 0; j < n; j++)")
