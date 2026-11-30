@@ -32,5 +32,8 @@ void main()
     vec2 video_uv = (video_uv_no_overscan - 0.5) / overscan + 0.5;
     vec3 raw_color = textureLod(Source, royale_clamp(video_uv, params.SourceSize.xy), 0.0).rgb;
     float border = royale_border_dim_factor(video_uv, geom_aspect);
-    FragColor = vec4(raw_color * border, 1.0);
+    // Outside the picture stays black. The original leaves this to the border, so with a
+    // border size of 0 it repeats the edge pixels there (colored stripes at the sides).
+    float inside = (all(greaterThanEqual(video_uv, vec2(0.0))) && all(lessThanEqual(video_uv, vec2(1.0)))) ? 1.0 : 0.0;
+    FragColor = vec4(raw_color * border * inside, 1.0);
 }
