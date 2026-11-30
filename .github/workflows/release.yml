@@ -24,7 +24,7 @@ env:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -94,13 +94,17 @@ jobs:
           git checkout -q FETCH_HEAD
           test -f shaders/lola-retro/systems/curved/snes.slangp
 
-      - name: Convert sample Lola Retro presets
+      - name: Check presets with gamescope's effect compiler
         if: steps.version.outputs.exists == 'false'
+        # gamescope silently ignores an effect its ReShade compiler rejects, so every bundled
+        # Lola Retro system preset and samples of the others must compile (as DeckGlass converts them)
         run: |
           L="$RUNNER_TEMP/lola-retro/shaders/lola-retro"
-          for p in systems/curved/snes.slangp lite/systems/flat/playstation.slangp super-lite/curved/consumer-tv-composite.slangp; do
-            python3 -m slangfx "$L/$p" -o "$RUNNER_TEMP/lola-test.fx" --pixel-size 4
-          done
+          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp
+          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" \
+            "$L"/systems/curved/*.slangp "$L"/systems/flat/*.slangp "$L"/curved/*.slangp \
+            "$L"/lite/systems/curved/snes.slangp "$L"/lite/flat/consumer-tv-composite.slangp \
+            "$L"/super-lite/systems/flat/playstation.slangp "$L"/super-lite/curved/consumer-tv-composite.slangp
 
       - name: Build plugin zip
         if: steps.version.outputs.exists == 'false'
@@ -125,9 +129,10 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          FLAGS="--latest"
+          # always a draft: only the owner sees it until it is published after testing
+          FLAGS="--draft"
           # versions with a suffix (0.3.0-beta, 1.0.0-rc1) are pre-releases
-          case "$VERSION" in *-*) FLAGS="--prerelease" ;; esac
+          case "$VERSION" in *-*) FLAGS="--draft --prerelease" ;; esac
           gh release create "v$VERSION" "out/DeckGlass-$VERSION.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Version $VERSION" --notes-file "release-notes/$VERSION.md" $FLAGS

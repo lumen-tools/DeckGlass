@@ -203,6 +203,14 @@ def _fix_literal_swizzles(code):
     return re.sub(r"(?<![\w.])(\d+\.\d*(?:[eE][+-]?\d+)?f?|\d+u?)\.([xyzw]{1,4}|[rgba]{1,4})\b", r"(\1).\2", code)
 
 
+def _fix_matrix_ternary(code):
+    """SPIRV-Cross' spvInverse helpers end with `return (det != 0.0f) ? (adj * (1.0f / det)) : m;`.
+    ReShade (and so gamescope) rejects a ternary that picks a matrix by a scalar condition
+    ("X3020: dimension of conditional does not match value"), so write it as an if."""
+    return re.sub(r"return \((\w+) != 0\.0f?\) \? \((\w+) \* \(1\.0f? / \1\)\) : (\w+);",
+                  r"if (\1 != 0.0f) return \2 * (1.0f / \1);\n    return \3;", code)
+
+
 # ----------------------------------------------------------------------------- converter
 
 class Options:
@@ -721,7 +729,7 @@ def _convert(preset, options, wd):
             body = stage.body
             body = _clamp_param_indices(replace_identifiers(body, uniform_map(stage)))
             body = _safe_pow(body)
-            body = _fix_literal_swizzles(rename_reserved(body))
+            body = _fix_matrix_ternary(_fix_literal_swizzles(rename_reserved(body)))
             main = _safe_pow(_fix_literal_swizzles(rename_reserved(stage.main_body)))
             mip_code = []
             for t in stage.textures:
