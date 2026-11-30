@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build an installable Decky zip:
-#   ./package.sh <path-to-libretro-slang-shaders> [path-to-unpacked-retro-crisis-release]
-# The second path is the folder that contains "retro crisis/".
+#   ./package.sh <path-to-libretro-slang-shaders> [path-to-unpacked-retro-crisis-release] [path-to-lola-retro-repo]
+# The second path is the folder that contains "retro crisis/", the third a checkout of
+# https://github.com/zoran123456/lola-retro (its shaders/lola-retro folder is bundled without the HDR presets).
 set -euo pipefail
 cd "$(dirname "$0")"
 NAME=$(python3 -c 'import json;print(json.load(open("plugin.json"))["name"])')
@@ -15,6 +16,12 @@ cp -r slangfx "$STAGE/"
 cp -r "$1" "$STAGE/shaders/shaders_slang"
 rm -rf "$STAGE/shaders/shaders_slang/"{.git,.github,bezel}
 cp -r extras "$STAGE/shaders/extras"
+if [ $# -ge 3 ]; then
+  cp -r "$3/shaders/lola-retro" "$STAGE/shaders/lola-retro"
+  # HDR presets write HDR10 themselves; gamescope's ReShade output is SDR, so they would look grey
+  rm -rf "$STAGE/shaders/lola-retro/hdr"
+  cp "$3/LICENSE" "$STAGE/shaders/lola-retro/LICENSE"
+fi
 if [ $# -ge 2 ]; then
   mkdir -p "$STAGE/shaders/rc"
   cp -r "$2/retro crisis" "$STAGE/shaders/rc/"

@@ -2,6 +2,8 @@
 
 A Decky plugin that puts **RetroArch shaders (slang presets)** on top of the whole game image on the Steam Deck – for every game and emulator, not just inside RetroArch. Inspired by [ShaderGlass](https://github.com/mausimus/ShaderGlass), built on [Reshadeck](https://github.com/safijari/Reshadeck).
 
+**Comes with [Lola Retro](https://github.com/zoran123456/lola-retro)** – a CRT shader that simulates the whole analog chain (console video encoder → cable → TV decoder → electron beam → phosphor mask → glass), with ready-made presets for every classic system and TV. Built in and ready to use, next to Retro Crisis and the full RetroArch library.
+
 ## How it works
 
 gamescope can apply ReShade effects (`.fx`) to the image of the running game. DeckGlass converts RetroArch presets (`.slangp`) into such an effect, right on the Deck:
@@ -17,10 +19,15 @@ gamescope can apply ReShade effects (`.fx`) to the image of the running game. De
 
 ## Shaders
 
-Presets are picked in a file browser, like in RetroArch, with four top folders – **RetroArch**, **Retro_Crisis**, **Extras** and **Custom_Shaders**:
+Presets are picked in a file browser, like in RetroArch, with five top folders – **RetroArch**, **Retro_Crisis**, **Lola_Retro**, **Extras** and **Custom_Shaders**:
 
 - **RetroArch:** the [libretro slang-shaders](https://github.com/libretro/slang-shaders). Mega Bezel, HDR shaders, test patterns and source-only folders are hidden.
 - **Retro_Crisis:** the [Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC) presets (GPL-3), including the "720p Steam Deck" folder.
+- **Lola_Retro:** the [Lola Retro](https://github.com/zoran123456/lola-retro) presets by Zoki (MIT). Composite rainbow, dither blending, beam and phosphor mask – the whole CRT chain, not just scanlines.
+  - **systems/curved** and **systems/flat:** one preset per system (NES, SNES, Mega Drive, PlayStation, N64, Saturn, Dreamcast, PS2, GameCube, Amiga, DOS PC, Arcade …) with the TV most people had for it. Start here.
+  - **curved** and **flat:** the same by device (consumer TV on composite or SCART RGB, Trinitron, studio monitor, PC monitor, Amiga 1084S …).
+  - **lite** and **super-lite:** the same presets, about two and three times as fast. On the Steam Deck these are the best choice if a full preset stutters.
+  - The HDR presets of Lola Retro are not included: they write HDR10 themselves, and the picture DeckGlass passes to gamescope is SDR, so they would look grey and flat.
 - **Extras:** presets that come with DeckGlass:
   - **FakeHDR:** a slang port of FakeHDR from [SweetFX](https://github.com/CeeJayDK/SweetFX) by CeeJay.dk (MIT). It mimics an HDR look – more depth and local contrast – without a depth buffer, for any game. It works at full resolution: set **Manual** pixel size **1**. Sliders: Power, Radius 1, Radius 2 (stronger and brighter).
 - **Custom_Shaders:** your own presets. Copy them – with their folders – to `~/DeckGlass/Custom_Shaders` (e.g. in desktop mode), then reopen the browser. Presets that point to RetroArch's shader folder (`shaders_slang/...`), such as presets saved in RetroArch or a newer Retro Crisis release, find those files in the bundled libretro shaders automatically.
@@ -36,7 +43,7 @@ Presets are picked in a file browser, like in RetroArch, with four top folders �
 
 ## Limitations
 
-- Whenever the active shader changes in a game (turned on, another preset, new parameters …), gamescope compiles it and the whole picture pauses until it is done – a moment for small shaders, longer for big ones like Retro Crisis. The plugin shows a short hint about this below Enable shader. Best set the shader up before starting the game.
+- Whenever the active shader changes in a game (turned on, another preset, new parameters …), gamescope compiles it and the whole picture pauses until it is done – a moment for small shaders, longer for big ones like Retro Crisis or Lola Retro. The plugin shows a short hint about this below Enable shader. Best set the shader up before starting the game.
 - CRT masks (aperture grille, slot mask) are designed for RGB-stripe LCDs and can look tinted on the Deck OLED, just like in RetroArch. Pick a different mask type in the preset parameters if that happens.
 - Screenshots do not include the shader.
 - Heavy presets (e.g. crt-royale) cost a lot of GPU time.
@@ -61,6 +68,7 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 - **[Reshadeck](https://github.com/safijari/Reshadeck)** by safijari and contributors (GPL-3.0): DeckGlass is built on it. The **OLED defringe** pass follows Reshadeck's `DefringSamsungOLEDeck.fx` by safijari.
 - **[libretro slang-shaders](https://github.com/libretro/slang-shaders):** the bundled RetroArch shaders, licensed by their respective authors (see each file).
 - **[Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC)** (GPL-3.0): the bundled Retro Crisis presets; its license is included in the plugin (`shaders/rc/LICENSE`).
+- **[Lola Retro](https://github.com/zoran123456/lola-retro)** by Zoki (MIT): the bundled Lola Retro presets (without the HDR presets); its license is included in the plugin (`shaders/lola-retro/LICENSE`).
 - **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (`extras/LICENSE-SweetFX.txt`, full text also in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
 - **[glslang](https://github.com/KhronosGroup/glslang)** and **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** (Khronos Group): bundled shader compilers, licenses in `slangfx/bin/licenses/`.
 - **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** and its plugin libraries `@decky/ui` / `@decky/api` (LGPL-2.1).
@@ -69,8 +77,8 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 
 ## Disclaimer
 
-Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
+Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, Lola Retro, SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
 
 ## License
 
-GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; FakeHDR is MIT (see Credits).
+GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; Lola Retro and FakeHDR are MIT (see Credits).

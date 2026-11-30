@@ -52,6 +52,8 @@ STATE_EXT = ".json"
 LIBRARIES = [
     ("RetroArch", BUNDLED_SLANG),
     ("Retro_Crisis", os.path.join(PLUGIN_DIR, "shaders", "rc", "retro crisis")),
+    # Lola Retro by Zoki (MIT), https://github.com/zoran123456/lola-retro (without the HDR presets)
+    ("Lola_Retro", os.path.join(PLUGIN_DIR, "shaders", "lola-retro")),
     # Extra presets shipped with DeckGlass (e.g. FakeHDR), from the repo's extras/ folder.
     ("Extras", os.path.join(PLUGIN_DIR, "shaders", "extras")),
     (CUSTOM_NAME, CUSTOM_DIR),

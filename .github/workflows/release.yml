@@ -19,6 +19,7 @@ env:
   # Shader sources the release is built and tested against.
   SLANG_SHADERS_REF: 3685eda59ffd2ebe1b12cc4640581dc23552ce88
   RETRO_CRISIS_TAG: "20260927"
+  LOLA_RETRO_REF: f18b4190d853ca2024430f0c57d03ef74c368bb6
 
 jobs:
   release:
@@ -83,9 +84,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Fetch Lola Retro
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          git init -q "$RUNNER_TEMP/lola-retro"
+          cd "$RUNNER_TEMP/lola-retro"
+          git remote add origin https://github.com/zoran123456/lola-retro.git
+          git fetch -q --depth 1 origin "$LOLA_RETRO_REF"
+          git checkout -q FETCH_HEAD
+          test -f shaders/lola-retro/systems/curved/snes.slangp
+
+      - name: Convert sample Lola Retro presets
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          L="$RUNNER_TEMP/lola-retro/shaders/lola-retro"
+          for p in systems/curved/snes.slangp lite/systems/flat/playstation.slangp super-lite/curved/consumer-tv-composite.slangp; do
+            python3 -m slangfx "$L/$p" -o "$RUNNER_TEMP/lola-test.fx" --pixel-size 4
+          done
+
       - name: Build plugin zip
         if: steps.version.outputs.exists == 'false'
-        run: ./package.sh "$RUNNER_TEMP/slang-shaders" "$RUNNER_TEMP/rc"
+        run: ./package.sh "$RUNNER_TEMP/slang-shaders" "$RUNNER_TEMP/rc" "$RUNNER_TEMP/lola-retro"
 
       - name: Check the zip
         if: steps.version.outputs.exists == 'false'
@@ -94,10 +113,13 @@ jobs:
           unzip -l "$ZIP" > "$RUNNER_TEMP/list.txt"
           for f in DeckGlass/main.py DeckGlass/dist/index.js DeckGlass/plugin.json DeckGlass/LICENSE \
                    DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE \
-                   DeckGlass/shaders/extras/FakeHDR.slangp DeckGlass/shaders/extras/shaders/fakehdr.slang; do
+                   DeckGlass/shaders/extras/FakeHDR.slangp DeckGlass/shaders/extras/shaders/fakehdr.slang \
+                   DeckGlass/shaders/lola-retro/LICENSE DeckGlass/shaders/lola-retro/systems/curved/snes.slangp \
+                   DeckGlass/shaders/lola-retro/shaders/crt.slang; do
             grep -q " $f$" "$RUNNER_TEMP/list.txt" || { echo "::error::$f missing from zip"; exit 1; }
           done
-          echo "presets: $(grep -c '\.slangp$' "$RUNNER_TEMP/list.txt")"
+          if grep -q "DeckGlass/shaders/lola-retro/hdr/" "$RUNNER_TEMP/list.txt"; then echo "::error::Lola Retro HDR presets must not be bundled"; exit 1; fi
+          echo "presets: $(grep -c '\.slangp$' "$RUNNER_TEMP/list.txt"), Lola Retro: $(grep -c 'lola-retro/.*\.slangp$' "$RUNNER_TEMP/list.txt")"
 
       - name: Publish release
         if: steps.version.outputs.exists == 'false'
