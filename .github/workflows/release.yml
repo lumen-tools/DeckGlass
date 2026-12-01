@@ -101,7 +101,7 @@ jobs:
         # (as DeckGlass converts them)
         run: |
           L="$RUNNER_TEMP/lola-retro/shaders/lola-retro"
-          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp crt-vibe/*.slangp
+          tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp extras/MotionBlur.slangp crt-vibe/*.slangp
           tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" \
             "$L"/systems/curved/*.slangp "$L"/systems/flat/*.slangp "$L"/curved/*.slangp \
             "$L"/lite/systems/curved/snes.slangp "$L"/lite/flat/consumer-tv-composite.slangp \
@@ -119,6 +119,8 @@ jobs:
           for f in DeckGlass/main.py DeckGlass/dist/index.js DeckGlass/plugin.json DeckGlass/LICENSE \
                    DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE \
                    DeckGlass/shaders/extras/FakeHDR.slangp DeckGlass/shaders/extras/shaders/fakehdr.slang \
+                   DeckGlass/shaders/extras/MotionBlur.slangp DeckGlass/shaders/extras/shaders/motionblur/mb-common.inc \
+                   DeckGlass/shaders/extras/LICENSE-CShade.txt \
                    DeckGlass/shaders/lola-retro/LICENSE DeckGlass/shaders/lola-retro/systems/curved/snes.slangp \
                    DeckGlass/shaders/lola-retro/shaders/crt.slang \
                    DeckGlass/shaders/crt-vibe/grille-3d-modern.slangp DeckGlass/shaders/crt-vibe/shaders/cv-royale.inc \

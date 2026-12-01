@@ -38,6 +38,8 @@ Presets are picked in a file browser, like in RetroArch, with six top folders �
   - Three effects of the originals could not be shipped because of their licenses (AmbientLight, dh_undither, KNN Denoise); CRT Vibe uses own replacements that were matched to them. Compared pixel by pixel with the original ReShade presets, the port differs on average by less than half a step of 255. Details in `crt-vibe/README.md`.
 - **Extras:** presets that come with DeckGlass:
   - **FakeHDR:** a slang port of FakeHDR from [SweetFX](https://github.com/CeeJayDK/SweetFX) by CeeJay.dk (MIT). It mimics an HDR look – more depth and local contrast – without a depth buffer, for any game. It works at full resolution: set **Manual** pixel size **1**. Sliders: Power, Radius 1, Radius 2 (stronger and brighter).
+  - **MotionBlur:** a slang port of Motion Blur from [CShade](https://github.com/papadanku/cshade) by papadanku (BSD-3-Clause). It makes 30 or 60 fps look smoother without adding frames: it estimates the motion between two frames (optical flow) and blurs moving parts along their motion, like the exposure of a film camera. Best for camera pans in 3D games; use **Manual** pixel size **1**. Sliders: intensity (0.5 = film camera), direction, optical flow level (higher = smoother), temporal smoothing, keep static areas sharp, and debug views of the motion.
+    - Added for DeckGlass, MacGlass and WinGlass: HUD and text that do not move stay sharp, and a frame that arrives twice keeps the blur instead of flickering. Small HUD boxes can still show slight ghosting at their edges.
 - **Custom_Shaders:** your own presets. Copy them – with their folders – to `~/DeckGlass/Custom_Shaders` (e.g. in desktop mode), then reopen the browser. Presets that point to RetroArch's shader folder (`shaders_slang/...`), such as presets saved in RetroArch or a newer Retro Crisis release, find those files in the bundled libretro shaders automatically.
 
 ## Usage
@@ -78,6 +80,7 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 - **[Retro Crisis GDV-NTSC](https://github.com/RetroCrisis/Retro-Crisis-GDV-NTSC)** (GPL-3.0): the bundled Retro Crisis presets; its license is included in the plugin (`shaders/rc/LICENSE`).
 - **[Lola Retro](https://github.com/zoran123456/lola-retro)** by Zoki (MIT): the bundled Lola Retro presets (without the HDR presets); its license is included in the plugin (`shaders/lola-retro/LICENSE`).
 - **CRT Vibe** presets by **Vilithos** (<https://www.youtube.com/watch?v=ImigqkNQC98>), ported to slang (unofficial, not affiliated with him). The port contains crt-royale-reshade by Alex Gunter / crt-royale by TroggleMonkey (GPL-2.0-or-later), LumaSharpen from SweetFX by CeeJay.dk (MIT), Dither and NeoBloom from FXShaders by Lucas Melo (MIT), Deband by Niklas Haas / JPulowski (MIT), Bessel_Bloom from Insane-Shaders by Lord of Lunacy (CC0) with parts of Kino/Bloom by Keijiro Takahashi (MIT), and own code (MIT). The licenses are included in the plugin (`shaders/crt-vibe/licenses/`).
+- **MotionBlur** (Extras): from [CShade](https://github.com/papadanku/cshade) by papadanku, BSD-3-Clause, with a box downsample by Imagination Technologies (MIT) (`extras/LICENSE-CShade.txt`, full text also in `extras/shaders/motionblur/mb-common.inc`). Ported to slang for DeckGlass, MacGlass and WinGlass.
 - **FakeHDR** (Extras): from [SweetFX](https://github.com/CeeJayDK/SweetFX) by Christian Cann Schuldt Jensen ~ CeeJay.dk, MIT license (`extras/LICENSE-SweetFX.txt`, full text also in `extras/shaders/fakehdr.slang`). Ported to slang for DeckGlass.
 - **[glslang](https://github.com/KhronosGroup/glslang)** and **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** (Khronos Group): bundled shader compilers, licenses in `slangfx/bin/licenses/`.
 - **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** and its plugin libraries `@decky/ui` / `@decky/api` (LGPL-2.1).
@@ -86,8 +89,8 @@ Result: `out/DeckGlass-<version>.zip`, installable via Decky (developer mode →
 
 ## Disclaimer
 
-Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, Lola Retro, Vilithos (CRT Vibe), SweetFX or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
+Not affiliated with ShaderGlass (mausimus), Valve, libretro, Retro Crisis, Lola Retro, Vilithos (CRT Vibe), SweetFX, CShade or Reshadeck; DeckGlass is an independent project and contains no ShaderGlass code. Developed with the help of Claude (AI). "Steam" and "Steam Deck" are trademarks of Valve Corporation.
 
 ## License
 
-GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; Lola Retro and FakeHDR are MIT, CRT Vibe is a mix of GPL-2.0-or-later, MIT and CC0 (see Credits).
+GPL-3.0 (see `LICENSE`), like Reshadeck. Bundled tools: glslang and SPIRV-Cross (licenses in `slangfx/bin/licenses/`). The shaders are licensed by their respective authors; Lola Retro and FakeHDR are MIT, Motion Blur is BSD-3-Clause (with an MIT part), CRT Vibe is a mix of GPL-2.0-or-later, MIT and CC0 (see Credits).
