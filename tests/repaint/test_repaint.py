@@ -1,5 +1,5 @@
 # Checks the repaint helper of main.py against a minimal fake gamescope (Wayland socket):
-# about 15 requests per second while on, none while off, reconnect after a gamescope restart,
+# about 3 requests per second while on, none while off, reconnect after a gamescope restart,
 # and runtime uniforms still get through. usage: python3 tests/repaint/test_repaint.py <plugin dir>
 import os, sys, socket, struct, threading, time, types, tempfile
 # fake decky module
@@ -65,19 +65,19 @@ def check(cond, text):
 main._gamescope_sockets = lambda: [sockpath]
 check(main._reshade_set_uniforms({"a": 1.0}) and gs.uniforms[-1][1] == "deckglass_a", "runtime uniforms reach gamescope")
 gs.uniforms.clear(); conns0 = gs.conns
-r.set(True); time.sleep(1.0)
+r.set(True); time.sleep(2.1)
 n1 = len(gs.uniforms)
-check(12 <= n1 <= 17, f"about 15 repaint requests per second ({n1})")
+check(6 <= n1 <= 8, f"about 3 repaint requests per second ({n1} in 2.1 s)")
 check(all(u[1] == "deckglass__repaint" for u in gs.uniforms), "uses the unused uniform deckglass__repaint")
 check(gs.conns - conns0 == 1, f"keeps one connection ({gs.conns - conns0})")
-r.set(False); time.sleep(0.5); n2 = len(gs.uniforms); time.sleep(1.0)
+r.set(False); time.sleep(0.5); n2 = len(gs.uniforms); time.sleep(1.5)
 check(len(gs.uniforms) == n2, "stops when switched off")
 # gamescope restart
 r.set(True); time.sleep(0.5)
 gs.close(); time.sleep(0.5)
 gs = FakeGamescope(sockpath)
-time.sleep(3.5)
-check(len(gs.uniforms) > 10, f"reconnects after gamescope restarts ({len(gs.uniforms)})")
+time.sleep(5.0)
+check(len(gs.uniforms) >= 4, f"reconnects after gamescope restarts ({len(gs.uniforms)})")
 r.set(False)
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

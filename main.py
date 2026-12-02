@@ -288,9 +288,9 @@ def _reshade_set_uniforms(values):
 # gamescope runs the effect only when it draws a new frame. When the picture stops changing
 # (an idle Steam menu), no new frame comes, and an effect that compares frames (Motion Blur)
 # would keep showing the blur of the last movement. While such an effect is on, DeckGlass
-# asks gamescope to draw again a few times per second: each request sets an unused runtime
+# asks gamescope to draw again 3 times per second: each request sets an unused runtime
 # uniform, which makes gamescope repaint. Two repaints of a still picture clear the blur.
-REPAINT_HZ = 15
+REPAINT_HZ = 3  # few, so the extra frames rarely collide with a game's own frames
 REPAINT_UNIFORM = "_repaint"
 
 
