@@ -47,6 +47,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Repaint helper test (fake gamescope)
+        if: steps.version.outputs.exists == 'false'
+        run: python3 tests/repaint/test_repaint.py "$PWD"
+
       - uses: pnpm/action-setup@v4
         if: steps.version.outputs.exists == 'false'
         with:

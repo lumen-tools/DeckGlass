@@ -9,6 +9,7 @@ import stat
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -227,34 +228,52 @@ class _WaylandConn:
                 on_event(obj, op, payload)
 
 
+def _reshade_bind(path, timeout=2.0):
+    """Connects to gamescope's Wayland socket and binds gamescope_reshade.
+    Returns (connection, object id), or None if this gamescope does not offer the protocol."""
+    conn = _WaylandConn(path, timeout)
+    try:
+        registry = conn.new_id()
+        conn.send(_wl_msg(1, 1, struct.pack("<I", registry)))  # wl_display.get_registry
+        found = {}
+
+        def on_event(obj, op, payload):
+            if obj == registry and op == 0:  # wl_registry.global
+                name = struct.unpack_from("<I", payload)[0]
+                iface, off = _WaylandConn._str(payload, 4)
+                if iface == "gamescope_reshade":
+                    found["name"] = name
+        conn.roundtrip(on_event)
+        if "name" not in found:
+            conn.close()
+            return None
+        reshade = conn.new_id()
+        conn.send(_wl_msg(registry, 0, struct.pack("<I", found["name"]) + _wl_str("gamescope_reshade")
+                          + struct.pack("<II", 1, reshade)))  # wl_registry.bind, version 1
+        return conn, reshade
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _uniform_msg(reshade, name, value):
+    """gamescope_reshade.set_uniform_variable <RUNTIME_PREFIX><name> = value (float)."""
+    return _wl_msg(reshade, 3, _wl_str(RUNTIME_PREFIX + name) + _wl_array(struct.pack("<f", float(value))))
+
+
 def _reshade_set_uniforms(values):
     """Sets runtime uniforms <RUNTIME_PREFIX><name> = value (float) in gamescope.
     values=None only checks that gamescope offers the protocol. Returns True on success."""
     for path in _gamescope_sockets():
         conn = None
         try:
-            conn = _WaylandConn(path)
-            registry = conn.new_id()
-            conn.send(_wl_msg(1, 1, struct.pack("<I", registry)))  # wl_display.get_registry
-            found = {}
-
-            def on_event(obj, op, payload):
-                if obj == registry and op == 0:  # wl_registry.global
-                    name = struct.unpack_from("<I", payload)[0]
-                    iface, off = _WaylandConn._str(payload, 4)
-                    if iface == "gamescope_reshade":
-                        found["name"] = name
-            conn.roundtrip(on_event)
-            if "name" not in found:
+            bound = _reshade_bind(path)
+            if not bound:
                 continue
+            conn, reshade = bound
             if values is None:
                 return True
-            reshade = conn.new_id()
-            conn.send(_wl_msg(registry, 0, struct.pack("<I", found["name"]) + _wl_str("gamescope_reshade")
-                              + struct.pack("<II", 1, reshade)))  # wl_registry.bind, version 1
-            msgs = b"".join(_wl_msg(reshade, 3, _wl_str(RUNTIME_PREFIX + k) + _wl_array(struct.pack("<f", float(v))))
-                            for k, v in values.items())  # gamescope_reshade.set_uniform_variable
-            conn.send(msgs)
+            conn.send(b"".join(_uniform_msg(reshade, k, v) for k, v in values.items()))
             conn.roundtrip()
             conn.send(_wl_msg(reshade, 0))  # gamescope_reshade.destroy
             return True
@@ -264,6 +283,88 @@ def _reshade_set_uniforms(values):
             if conn:
                 conn.close()
     return False
+
+
+# gamescope runs the effect only when it draws a new frame. When the picture stops changing
+# (an idle Steam menu), no new frame comes, and an effect that compares frames (Motion Blur)
+# would keep showing the blur of the last movement. While such an effect is on, DeckGlass
+# asks gamescope to draw again a few times per second: each request sets an unused runtime
+# uniform, which makes gamescope repaint. Two repaints of a still picture clear the blur.
+REPAINT_HZ = 15
+REPAINT_UNIFORM = "_repaint"
+
+
+def _needs_repaint(path):
+    """Whether the preset compares frames and has to see a still picture to clear (Motion Blur)."""
+    try:
+        with open(path, errors="replace") as f:
+            return "motionblur/mb-" in f.read()
+    except OSError:
+        return False
+
+
+class _Repainter:
+    def __init__(self, hz=REPAINT_HZ, sockets=None):
+        self.interval = 1.0 / hz
+        self.sockets = sockets or _gamescope_sockets
+        self.active = False
+        self.wake = threading.Event()
+        self.thread = None
+        self.sent = 0
+
+    def set(self, on):
+        if on == self.active:
+            return
+        self.active = on
+        logger.info("repainting while the picture is still: " + ("on" if on else "off"))
+        if on and not (self.thread and self.thread.is_alive()):
+            self.thread = threading.Thread(target=self._run, name="deckglass-repaint", daemon=True)
+            self.thread.start()
+        self.wake.set()
+
+    def _connect(self):
+        for path in self.sockets():
+            try:
+                bound = _reshade_bind(path)
+            except (OSError, WaylandError, struct.error):
+                continue
+            if bound:
+                return bound
+        return None
+
+    def _run(self):
+        conn = reshade = None
+        while True:
+            if not self.active:
+                if conn:
+                    conn.close()
+                    conn = None
+                self.wake.wait()
+                self.wake.clear()
+                continue
+            try:
+                if conn is None:
+                    bound = self._connect()
+                    if not bound:
+                        self.wake.wait(5.0)
+                        self.wake.clear()
+                        continue
+                    conn, reshade = bound
+                    conn.sock.settimeout(1.0)
+                self.sent += 1
+                conn.send(_uniform_msg(reshade, REPAINT_UNIFORM, self.sent % 1000))
+            except (OSError, WaylandError, struct.error) as e:
+                logger.warning(f"repaint: {e}")
+                if conn:
+                    conn.close()
+                conn = None
+                self.wake.wait(2.0)
+                self.wake.clear()
+                continue
+            time.sleep(self.interval)
+
+
+_repainter = _Repainter()
 
 
 def _xprop_set(value):
@@ -823,6 +924,7 @@ class Plugin:
                 await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
             else:
                 await Plugin._set_effect(None)
+            _repainter.set(False)
             _clear_guard()
             plist = []
             path = Plugin._resolve_preset(s.get("preset"))
@@ -853,6 +955,8 @@ class Plugin:
             logger.exception(f"convert {key}")
             return {"ok": False, "error": Plugin.last_error, "params": []}
         await Plugin._set_effect(name, pids)
+        _repainter.set(bool(Plugin.runtime_ok and Plugin.runtime_ok[1])
+                       and await asyncio.to_thread(_needs_repaint, Plugin._resolve_preset(key)))
         Plugin.last_error = None
         await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
         return {"ok": True, "params": plist}
@@ -871,6 +975,7 @@ class Plugin:
                 Plugin._save()
                 Plugin.last_error = CRASH_MESSAGE
                 await Plugin._set_effect(None)
+                _repainter.set(False)
         _clear_guard()
 
     async def update_settings(self, changes):
@@ -1061,6 +1166,7 @@ class Plugin:
         for t in (Plugin.switch_task, Plugin.guard_task):
             if t and not t.done():
                 t.cancel()
+        _repainter.set(False)
         _xprop_set(None)
 
     async def _uninstall(self):
