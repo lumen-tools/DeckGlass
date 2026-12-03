@@ -22,6 +22,135 @@ from slangfx import convert, Options, ConvertError  # noqa: E402
 from slangfx import build as slangfx_build  # noqa: E402
 from slangfx import preset as slangfx_preset  # noqa: E402
 
+# --- lumen-tools shared status (begin) ---
+# The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Smooth Frames, LS Deck, DeckGlass)
+# tell each other what they do in which game, so that nothing runs twice. Every plugin writes
+# ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
+#   {"plugin": "ls-deck", "name": "LS Deck", "time": <seconds since 1970>,
+#    "games": {"<appid>": {"frame_generation": true, "limit": 30, "output": 60, "scaling": false}}, ...}
+# "limit": the plugin holds this game's real frames at that rate (0: it does not limit them);
+# "output": frames per second on screen. A file older than SHARED_MAX_AGE seconds belongs to a
+# plugin that is not running and is ignored. This block is the same in every plugin.
+import json as _json
+
+SHARED_DIR = os.path.join(decky.DECKY_USER_HOME, ".local", "share", "lumen-tools", "deck")
+SHARED_MAX_AGE = 30  # seconds; every plugin rewrites its file at least every 10 seconds
+
+
+def shared_write(plugin, name, games, **extra):
+    data = {"plugin": plugin, "name": name, "time": int(time.time()), "games": games, **extra}
+    path = os.path.join(SHARED_DIR, plugin + ".json")
+    os.makedirs(SHARED_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        _json.dump(data, fh)
+    if os.geteuid() == 0:  # Decky may run the backend as root: the files belong to the user
+        st = os.stat(decky.DECKY_USER_HOME)
+        for p in (os.path.dirname(SHARED_DIR), SHARED_DIR, tmp):
+            try:
+                os.chown(p, st.st_uid, st.st_gid)
+            except OSError:
+                pass
+    os.replace(tmp, path)
+
+
+def shared_read(own):
+    """The files of the other plugins that are running now."""
+    out = []
+    try:
+        names = os.listdir(SHARED_DIR)
+    except OSError:
+        return out
+    for f in names:
+        if not f.endswith(".json") or f == own + ".json":
+            continue
+        try:
+            with open(os.path.join(SHARED_DIR, f), encoding="utf-8") as fh:
+                data = _json.load(fh)
+            if time.time() - float(data.get("time", 0)) < SHARED_MAX_AGE and isinstance(data.get("games"), dict):
+                out.append(data)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+    return out
+
+
+def shared_game(own, appid):
+    """What the other running plugins do in this game: [{"plugin", "name", "frame_generation", "limit", ...}]."""
+    out = []
+    for data in shared_read(own):
+        g = data["games"].get(str(appid))
+        if isinstance(g, dict):
+            out.append({"plugin": data.get("plugin", ""), "name": data.get("name", ""), **g})
+    return out
+
+
+def shared_remove(plugin):
+    try:
+        os.remove(os.path.join(SHARED_DIR, plugin + ".json"))
+    except OSError:
+        pass
+
+# Anti-cheat: a game whose folder holds EasyAntiCheat, BattlEye or similar files gets a hint in the
+# plugins (Vulkan layers like these are common on Linux, but no anti-cheat promises to allow them).
+ANTI_CHEAT_MARKERS = ("easyanticheat", "battleye", "beservice.exe", "beservice_x64.exe", "start_protected_game.exe",
+                      "eaanticheat.gameservicelauncher.exe", "anticheat", "nprotect", "xigncode", "gameguard", "vgk.sys",
+                      "mhypbase.dll")
+_STEAM_ROOTS = (os.path.join(decky.DECKY_USER_HOME, ".local", "share", "Steam"),
+                os.path.join(decky.DECKY_USER_HOME, ".steam", "steam"))
+_anti_cheat_cache = {}
+
+
+def steam_install_dir(appid):
+    """The folder a Steam game is installed in (from the Steam libraries' appmanifest files), or None."""
+    libraries = []
+    for root in _STEAM_ROOTS:
+        try:
+            with open(os.path.join(root, "steamapps", "libraryfolders.vdf"), encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    parts = line.strip().split('"')
+                    if len(parts) >= 4 and parts[1].lower() == "path":
+                        libraries.append(parts[3].replace("\\\\", "\\"))
+        except OSError:
+            pass
+        libraries.append(root)
+    seen = set()
+    for lib in libraries:
+        real = os.path.realpath(lib)
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            with open(os.path.join(lib, "steamapps", f"appmanifest_{int(appid)}.acf"), encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    parts = line.strip().split('"')
+                    if len(parts) >= 4 and parts[1].lower() == "installdir":
+                        path = os.path.join(lib, "steamapps", "common", parts[3])
+                        return path if os.path.isdir(path) else None
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def has_anti_cheat(appid):
+    """True if the game's folder (up to 3 levels deep) holds files of a known anti-cheat."""
+    appid = str(appid)
+    hit = _anti_cheat_cache.get(appid)
+    if hit and time.time() - hit[1] < 60:  # looked up at most once a minute per game
+        return hit[0]
+    found = False
+    top = steam_install_dir(appid)
+    if top:
+        base = top.rstrip(os.sep).count(os.sep)
+        for root, dirs, files in os.walk(top):
+            if root.count(os.sep) - base >= 3:
+                dirs[:] = []
+            if any(n.lower() in ANTI_CHEAT_MARKERS for n in dirs + files):
+                found = True
+                break
+    _anti_cheat_cache[appid] = (found, time.time())
+    return found
+# --- lumen-tools shared status (end) ---
+
 logger = decky.logger
 
 RESHADE_DIR = os.path.join(decky.DECKY_USER_HOME, ".local/share/gamescope/reshade")
@@ -914,6 +1043,32 @@ class Plugin:
     @staticmethod
     async def _apply():
         """Convert the selected preset (if enabled) and hand it to gamescope."""
+        try:
+            return await Plugin._apply_effect()
+        finally:
+            Plugin._tell_others()
+
+    @staticmethod
+    def _tell_others():
+        """DeckGlass' part of the shared status: the shader on screen now (it costs GPU time, so
+        Steadyframe Limiter can name it when a game cannot hold its frame rate)."""
+        s = Plugin._active()
+        on = bool(s.get("enabled") and s.get("preset") and (Plugin.in_game or not Plugin.settings.get("only_in_game", True)))
+        shader = s["preset"].rsplit("/", 1)[-1].rsplit(".", 1)[0] if on else ""
+        games = {Plugin.app_id: {"shader": shader}} if Plugin.app_id and shader else {}
+        try:
+            shared_write("deckglass", "DeckGlass", games, shader=shader)
+        except OSError:
+            logger.exception("shared status")
+
+    @staticmethod
+    async def _tell_loop():
+        while True:
+            await asyncio.sleep(10)
+            Plugin._tell_others()
+
+    @staticmethod
+    async def _apply_effect():
         s = Plugin._active()
         only_in_game = Plugin.settings.get("only_in_game", True)
         if not s.get("enabled") or not s.get("preset") or (only_in_game and not Plugin.in_game):
@@ -1160,16 +1315,19 @@ class Plugin:
             Plugin._save()
         async with Plugin.lock:
             await Plugin._apply()
+        Plugin.tell_task = asyncio.get_running_loop().create_task(Plugin._tell_loop())
         logger.info("DeckGlass ready")
 
     async def _unload(self):
-        for t in (Plugin.switch_task, Plugin.guard_task):
+        shared_remove("deckglass")
+        for t in (Plugin.switch_task, Plugin.guard_task, getattr(Plugin, "tell_task", None)):
             if t and not t.done():
                 t.cancel()
         _repainter.set(False)
         _xprop_set(None)
 
     async def _uninstall(self):
+        shared_remove("deckglass")
         _xprop_set(None)
         for p in Path(SHADERS_DIR).glob(f"{FX_PREFIX}*.fx"):
             p.unlink(missing_ok=True)
