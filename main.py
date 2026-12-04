@@ -23,9 +23,9 @@ from slangfx import build as slangfx_build  # noqa: E402
 from slangfx import preset as slangfx_preset  # noqa: E402
 
 # --- lumen-tools shared status (begin) ---
-# The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Smooth Frames, LS Deck, DeckGlass)
-# tell each other what they do in which game, so that nothing runs twice. Every plugin writes
-# ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
+# The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Mango Limiter, Decky Smooth Frames,
+# LS Deck, DeckGlass) tell each other what they do in which game, so that nothing runs twice.
+# Every plugin writes ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
 #   {"plugin": "ls-deck", "name": "LS Deck", "time": <seconds since 1970>,
 #    "games": {"<appid>": {"frame_generation": true, "limit": 30, "output": 60, "scaling": false}}, ...}
 # "limit": the plugin holds this game's real frames at that rate (0: it does not limit them);
