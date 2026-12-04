@@ -23,7 +23,7 @@ from slangfx import build as slangfx_build  # noqa: E402
 from slangfx import preset as slangfx_preset  # noqa: E402
 
 # --- lumen-tools shared status (begin) ---
-# The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Smooth Frames, LS Deck, DeckGlass)
+# The Decky plugins by lumen-tools (Decky Smooth Frames, LS Deck, DeckGlass)
 # tell each other what they do in which game, so that nothing runs twice. Every plugin writes
 # ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
 #   {"plugin": "ls-deck", "name": "LS Deck", "time": <seconds since 1970>,
@@ -44,14 +44,20 @@ def shared_write(plugin, name, games, **extra):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         _json.dump(data, fh)
-    if os.geteuid() == 0:  # Decky may run the backend as root: the files belong to the user
-        st = os.stat(decky.DECKY_USER_HOME)
-        for p in (os.path.dirname(SHARED_DIR), SHARED_DIR, tmp):
-            try:
-                os.chown(p, st.st_uid, st.st_gid)
-            except OSError:
-                pass
+    _shared_own(os.path.dirname(SHARED_DIR), SHARED_DIR, tmp)
     os.replace(tmp, path)
+
+
+def _shared_own(*paths):
+    """Decky may run the backend as root: the shared files belong to the user."""
+    if os.geteuid() != 0:
+        return
+    st = os.stat(decky.DECKY_USER_HOME)
+    for p in paths:
+        try:
+            os.chown(p, st.st_uid, st.st_gid)
+        except OSError:
+            pass
 
 
 def shared_read(own):
@@ -90,8 +96,10 @@ def shared_remove(plugin):
     except OSError:
         pass
 
-# Anti-cheat: a game whose folder holds EasyAntiCheat, BattlEye or similar files gets a hint in the
-# plugins (Vulkan layers like these are common on Linux, but no anti-cheat promises to allow them).
+# Anti-cheat: a game whose folder holds EasyAntiCheat, BattlEye or similar files is left untouched
+# by the plugins until the user allows it for that game, at their own risk (Vulkan layers like these
+# are common on Linux, but no anti-cheat promises to allow them). The allowance is shared by all
+# plugins: ~/.local/share/lumen-tools/deck/anti-cheat-ok/<appid>.
 ANTI_CHEAT_MARKERS = ("easyanticheat", "battleye", "beservice.exe", "beservice_x64.exe", "start_protected_game.exe",
                       "eaanticheat.gameservicelauncher.exe", "anticheat", "nprotect", "xigncode", "gameguard", "vgk.sys",
                       "mhypbase.dll")
@@ -132,7 +140,7 @@ def steam_install_dir(appid):
 
 
 # A game's own frame generation, shipped as DLLs next to the game: under Proton it shows real and
-# generated frames itself, so a limiter outside the game (Steadyframe, Steam's) holds the frames on
+# generated frames itself, so a limiter outside the game (e.g. Steam's) holds the frames on
 # screen, not the real ones. The plugins then point to the game's own frame limit.
 FRAME_GENERATION_FILES = {
     "amd_fidelityfx_dx12.dll": "fsr", "amd_fidelityfx_loader_dx12.dll": "fsr",
@@ -167,6 +175,49 @@ def _scan_game(appid):
 def has_anti_cheat(appid):
     """True if the game's folder (up to 3 levels deep) holds files of a known anti-cheat."""
     return _scan_game(appid)["anti_cheat"]
+
+
+ANTI_CHEAT_OK_DIR = os.path.join(SHARED_DIR, "anti-cheat-ok")
+
+
+def anti_cheat_allowed(appid):
+    """The user allowed the plugins in this anti-cheat game (in any of them)."""
+    return os.path.exists(os.path.join(ANTI_CHEAT_OK_DIR, str(int(appid))))
+
+
+def anti_cheat_blocked(appid):
+    """The game uses anti-cheat and the user has not allowed the plugins in it: they leave it untouched."""
+    return has_anti_cheat(appid) and not anti_cheat_allowed(appid)
+
+
+def set_anti_cheat_allowed(appid, allowed):
+    path = os.path.join(ANTI_CHEAT_OK_DIR, str(int(appid)))
+    if allowed:
+        os.makedirs(ANTI_CHEAT_OK_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("Allowed although the game uses anti-cheat, at the user's own risk.\n")
+        _shared_own(os.path.dirname(SHARED_DIR), SHARED_DIR, ANTI_CHEAT_OK_DIR, path)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def anti_cheat_allowed_games():
+    """The app ids of all anti-cheat games the user allowed."""
+    try:
+        return sorted(n for n in os.listdir(ANTI_CHEAT_OK_DIR) if n.isdigit())
+    except OSError:
+        return []
+
+
+def reset_anti_cheat():
+    """All anti-cheat games are left untouched again. Returns how many were allowed."""
+    games = anti_cheat_allowed_games()
+    for appid in games:
+        set_anti_cheat_allowed(appid, False)
+    return len(games)
 
 
 def game_frame_generation(appid):
@@ -924,6 +975,9 @@ class Plugin:
             "app_id": Plugin.app_id,
             "app_name": Plugin.app_name,
             "profile_active": a is not Plugin.settings,
+            # Decky Smooth Frames or LS Deck generating frames in this game (from the shared status)
+            "frame_generation_by": [g.get("name") or g.get("plugin") for g in shared_game("deckglass", Plugin.app_id)
+                                    if g.get("frame_generation")] if Plugin.app_id else [],
         })
         return res
 
@@ -1073,8 +1127,8 @@ class Plugin:
 
     @staticmethod
     def _tell_others():
-        """DeckGlass' part of the shared status: the shader on screen now (it costs GPU time, so
-        Steadyframe Limiter can name it when a game cannot hold its frame rate)."""
+        """DeckGlass' part of the shared status: the shader on screen now (it costs GPU time, so the
+        frame generation plugins can name it)."""
         s = Plugin._active()
         on = bool(s.get("enabled") and s.get("preset") and (Plugin.in_game or not Plugin.settings.get("only_in_game", True)))
         shader = s["preset"].rsplit("/", 1)[-1].rsplit(".", 1)[0] if on else ""

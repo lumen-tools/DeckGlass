@@ -56,6 +56,7 @@ type Settings = {
   app_id: string | null;
   app_name: string | null;
   profile_active: boolean;
+  frame_generation_by: string[]; // Decky Smooth Frames / LS Deck generate frames in this game
 };
 type ApplyResult = { ok: boolean; error?: string; warning?: string | null; params: Param[] };
 
@@ -463,8 +464,22 @@ function Content() {
       refresh();
     };
     listeners.add(l);
+    // the other plugins may switch frame generation on or off while the panel is open
+    const poll = setInterval(async () => {
+      try {
+        const st = await getSettings();
+        setSettings((prev) =>
+          prev && (prev.frame_generation_by ?? []).join() !== (st.frame_generation_by ?? []).join()
+            ? { ...prev, frame_generation_by: st.frame_generation_by }
+            : prev,
+        );
+      } catch {
+        /* next time */
+      }
+    }, 3000);
     return () => {
       listeners.delete(l);
+      clearInterval(poll);
     };
   }, []);
 
@@ -505,6 +520,14 @@ function Content() {
             onChange={(v) => change({ enabled: v })}
           />
         </PanelSectionRow>
+        {settings.enabled && (settings.frame_generation_by ?? []).length > 0 && (
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", color: "#d6a01d" }}>
+              {settings.frame_generation_by.join(" and ")} also generates frames in this game. Both work together, but the shader
+              then runs on every generated frame too and costs extra GPU time. If the game stutters, turn one of them off.
+            </div>
+          </PanelSectionRow>
+        )}
         <PanelSectionRow>
           <div style={{ fontSize: "11px", opacity: 0.6 }}>
             Turning the shader on/off or choosing another preset pauses the picture for a moment. Parameters apply live.
