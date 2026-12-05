@@ -56,6 +56,7 @@ type Settings = {
   app_id: string | null;
   app_name: string | null;
   profile_active: boolean;
+  profile_count: number; // games with their own settings
   frame_generation_by: string[]; // Decky Smooth Frames / LS Deck generate frames in this game
 };
 type ApplyResult = { ok: boolean; error?: string; warning?: string | null; params: Param[] };
@@ -69,6 +70,7 @@ const resetParams = callable<[string], ApplyResult>("reset_params");
 const reapply = callable<[], ApplyResult>("reapply");
 const setInGame = callable<[boolean, string | null, string | null], ApplyResult>("set_in_game");
 const setProfile = callable<[boolean], ApplyResult>("set_profile");
+const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
 const getCustomDir = callable<[], string>("get_custom_dir");
 const setParams = callable<[string, Record<string, number>], ApplyResult>("set_params");
 
@@ -563,8 +565,9 @@ function Content() {
         )}
       </PanelSection>
 
-      {settings.app_id && (
+      {(settings.app_id || settings.profile_count > 0) && (
         <PanelSection title="Game Profile">
+          {settings.app_id && (
           <PanelSectionRow>
             <ToggleField
               label="Per-game settings"
@@ -580,6 +583,29 @@ function Content() {
               }}
             />
           </PanelSectionRow>
+          )}
+          {settings.profile_count > 0 && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() =>
+                  showModal(
+                    <ConfirmModal
+                      strTitle="Remove all game profiles?"
+                      strDescription={`${settings.profile_count} ${settings.profile_count === 1 ? "game has its" : "games have their"} own settings. After removing them, every game uses the global settings.`}
+                      strOKButtonText="Remove"
+                      onOK={async () => {
+                        await run(() => removeAllProfiles());
+                        await refresh();
+                      }}
+                    />
+                  )
+                }
+              >
+                Remove all game profiles ({settings.profile_count})
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
         </PanelSection>
       )}
 

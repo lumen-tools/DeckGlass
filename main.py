@@ -1051,6 +1051,7 @@ class Plugin:
             "app_id": Plugin.app_id,
             "app_name": Plugin.app_name,
             "profile_active": a is not Plugin.settings,
+            "profile_count": len(Plugin.settings.get("profiles") or {}),
             # Decky Smooth Frames or LS Deck generating frames in this game (from the shared status)
             "frame_generation_by": [g.get("name") or g.get("plugin") for g in shared_game("deckglass", Plugin.app_id)
                                     if g.get("frame_generation")] if Plugin.app_id else [],
@@ -1414,6 +1415,13 @@ class Plugin:
                     profiles[Plugin.app_id] = prof
             else:
                 profiles.pop(Plugin.app_id, None)
+            Plugin._save()
+            return await Plugin._apply()
+
+    async def remove_all_profiles(self):
+        """Removes every per-game profile; all games use the global settings again."""
+        async with Plugin.lock:
+            Plugin.settings["profiles"] = {}
             Plugin._save()
             return await Plugin._apply()
 
