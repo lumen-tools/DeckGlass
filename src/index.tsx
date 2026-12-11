@@ -12,7 +12,6 @@ import {
   SliderField,
   TextField,
   ToggleField,
-  getGamepadNavigationTrees,
   showModal,
   staticClasses,
 } from "@decky/ui";
@@ -539,7 +538,7 @@ function Content() {
         <PanelSectionRow>
           <div style={{ fontSize: "11px", opacity: 0.6 }}>
             Turning the shader on/off or choosing another preset pauses the picture for a moment. Parameters apply live.
-            The shader pauses while the Quick Access menu or the Steam menu is open.
+            The shader pauses while Steam's interface is on screen (Quick Access menu, Steam menu, library …).
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
@@ -828,55 +827,24 @@ function usePauseWhileOpen() {
   }, []);
 }
 
-/** Whether the Quick Access menu (right) or the Steam menu (left) is on screen. Both are Steam
- *  windows named QuickAccess_… and MainMenu_…; a hidden window has document.hidden set. */
+/** Whether the Quick Access menu (right, "…" button) or the Steam menu (left, Steam button) is on
+ *  screen. Read from Steam's own menu state (SteamUIStore → WindowStore → GamepadUIMainWindowInstance
+ *  → MenuStore): it changes the moment the button is pressed, before the menu slides in. */
 function steamMenuOpen(): boolean {
-  // Steam's own list of its windows (window.g_PopupManager in Steam's interface)
-  const pm = (window as any).g_PopupManager;
-  if (pm?.GetPopups) {
-    try {
-      for (const p of Array.from(pm.GetPopups() as Iterable<any>)) {
-        const name = String(p?.m_strName ?? "");
-        if (!/^(QuickAccess|MainMenu)/.test(name)) continue;
-        const w: Window | undefined = p?.window ?? p?.m_popup;
-        if (w && !w.closed && !w.document.hidden) return true;
-      }
-      return false;
-    } catch {
-      /* fall back to the navigation trees */
-    }
-  }
-  let trees: any[] = [];
   try {
-    trees = getGamepadNavigationTrees() ?? [];
+    const store: any = (Router as any)?.WindowStore ?? (window as any).SteamUIStore?.WindowStore;
+    const ms: any = store?.GamepadUIMainWindowInstance?.MenuStore;
+    if (!ms) return false;
+    if ((ms.m_eOpenSideMenu ?? 0) !== 0) return true; // 1 = Steam menu, 2 = Quick Access menu
+    if (typeof ms.IsAnySideMenuVisible === "function" && ms.IsAnySideMenuVisible()) return true;
+    return false;
   } catch {
     return false;
   }
-  const seen = new Set<Window>();
-  for (const t of trees) {
-    const el = t?.m_Root?.m_element ?? t?.Root?.Element;
-    const w: Window | null | undefined = el?.ownerDocument?.defaultView;
-    if (!w || seen.has(w)) continue;
-    seen.add(w);
-    const id = String(t?.m_ID ?? t?.id ?? "");
-    let name = "";
-    try {
-      name = w.name || "";
-    } catch {
-      /* window gone */
-    }
-    if (/^(QuickAccess|MainMenu)/.test(name) || id === "QuickAccess-NA") {
-      try {
-        if (!w.document.hidden) return true;
-      } catch {
-        /* window gone */
-      }
-    }
-  }
-  return false;
 }
 
-const RESUME_AFTER_MS = 1200; // menus closed this long (a dropdown closes and reopens them)
+const POLL_MS = 50; // reading Steam's menu state costs next to nothing
+const RESUME_AFTER_MS = 1000; // menus closed this long (Steam closes and reopens them around a dropdown)
 
 function startPauseWatcher() {
   let paused = false;
@@ -897,7 +865,7 @@ function startPauseWatcher() {
       }
     }
   };
-  const timer = setInterval(tick, 250);
+  const timer = setInterval(tick, POLL_MS);
   return () => {
     clearInterval(timer);
     if (paused) setPaused(false).catch(() => {});

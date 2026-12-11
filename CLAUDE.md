@@ -15,3 +15,10 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 - Belegt mit JS-Stapeln aus dem Freeze (Diagnose über Steams DevTools-Port, lokaler Branch `diagnose`, nie auf GitHub): Steams eigener Fokus-Code (`OnFocusInternal`, `OnDOMFocus`; Steam-Quelle ricewind012/steam-ui-unobfuscated `11131.js`/`4690.js`) plus ständiges React-Neuzeichnen, kein Plugin-Code im Stapel. Beginn jeweils < 0,2 s nachdem das Schnellmenü wieder aufging und das Panel neu einhängte. Ursache nicht belegt.
 - Versuch 1.4.5 (verworfen, zurück auf 1.4.4): Panel aus Zwischenspeicher ohne „Loading …“-Seite. Folgen: Schnellmenü blieb nach Save-State-Wahl offen (das Schließen in 1.4.4 war eine Nebenwirkung der leeren Seite: Steam fand nichts zum Fokussieren und schloss das Menü), eigenes Schließen per `Navigation.CloseSideMenus` kämpfte mit Steams Wiederöffnen; und mit diesem Stand fror das Deck einmal beim Beenden eines Spiels komplett ein (11:36, vorher laut Besitzer nie). Code steht in der Git-Historie (Commits vom 11.12.).
 - Diagnose nie mit Versionsnummer auf GitHub. Bis der Besitzer es freigibt: keine Entwürfe, nur ZIPs direkt im Chat.
+
+## Pause 1.4.5 (Test-ZIP 11.12., nachmittags)
+
+- Erkennung Menüs: `Router.WindowStore.GamepadUIMainWindowInstance.MenuStore.m_eOpenSideMenu` (1 Steam-Menü, 2 Schnellmenü) bzw. `IsAnySideMenuVisible()`, alle 50 ms gelesen. Der Vorversuch (Fensternamen/`document.hidden`) hat nie angeschlagen.
+- Steam-Oberfläche vor dem Spiel: Backend liest `GAMESCOPE_FOCUSED_APP` per `xprop -root -spy` (769 = Steam), zählt erst, nachdem das Spiel selbst einmal vorne war.
+- Pausieren läuft ohne Lock (`_pause_now`), damit eine laufende Konvertierung es nicht verzögert. Fortsetzen nach 1 s geschlossenen Menüs, mit Lock über `_apply`.
+- Einmalige Migration `steam_ui_reset_145`: „Also on Steam's interface“ wird beim Update auf aus gesetzt.

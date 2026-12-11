@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -318,6 +319,7 @@ GUARD_SECONDS = 8
 # Every new effect makes gamescope rebuild it inside its compositor (the picture and the Steam
 # menus stop meanwhile). Changes that come quicker than this are merged: the latest one wins.
 SWITCH_GAP = 2.5
+STEAM_UI_APPID = 769  # gamescope's app id for Steam's own interface
 CRASH_MESSAGE = ("gamescope crashed with this shader, so it was turned off. "
                  "Please pick another preset or report the logs.")
 
@@ -968,7 +970,9 @@ class Plugin:
     last_switch = 0.0
     built = None         # (signature, fx name) of the last conversion
     runtime_ok = None    # (gamescope pids, bool): gamescope takes parameters as runtime uniforms
-    paused = False       # Quick Access menu or Steam menu open: no shader in gamescope meanwhile
+    paused = False       # Steam's interface on screen: no shader in gamescope meanwhile
+    pause_reasons = set()  # "menu" (Quick Access / Steam menu / own dialogs), "steam" (Steam UI in front of the game)
+    loop = None
     lock = None
     last_error = None
     in_game = False
@@ -1182,7 +1186,7 @@ class Plugin:
             await asyncio.sleep(wait)
             async with Plugin.lock:
                 Plugin.switch_task = None
-                if Plugin.pending_fx:
+                if Plugin.pending_fx and not Plugin.paused:
                     Plugin._do_switch(_gamescope_pids())
                     await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
         except asyncio.CancelledError:
@@ -1407,20 +1411,90 @@ class Plugin:
             Plugin.in_game = bool(running)
             Plugin.app_id = app_id
             Plugin.app_name = app_name if app_id else None
+            Plugin.game_seen_in_front = bool(running) and Plugin.focused_app not in (None, 0, STEAM_UI_APPID)
+            if not running:
+                Plugin.pause_reasons.discard("steam")
+                Plugin.paused = bool(Plugin.pause_reasons)
+            return await Plugin._apply()
+
+    # ------------------------------------------------------------------ pause while Steam's UI is on screen
+    @staticmethod
+    def _pause_now():
+        """Takes the shader off gamescope at once. Runs without the lock (nothing here awaits), so a
+        conversion that is still running cannot delay it; that conversion sees Plugin.paused later."""
+        Plugin._cancel_switch()
+        _repainter.set(False)
+        if Plugin.guard_task and not Plugin.guard_task.done():
+            Plugin.guard_task.cancel()
+        _clear_guard()
+        if Plugin.current_fx is not None:
+            _xprop_set(None)
+            Plugin.current_fx = None
+
+    @staticmethod
+    async def _set_pause_reason(reason, on):
+        was = Plugin.paused
+        if on:
+            Plugin.pause_reasons.add(reason)
+        else:
+            Plugin.pause_reasons.discard(reason)
+        Plugin.paused = bool(Plugin.pause_reasons)
+        if Plugin.paused == was:
+            return {"ok": True, "params": []}
+        logger.info(f"shader {'paused' if Plugin.paused else 'resumed'} ({reason} {'on' if on else 'off'})")
+        if Plugin.paused:
+            Plugin._pause_now()
+            return {"ok": True, "params": []}
+        async with Plugin.lock:
+            if Plugin.paused:  # paused again while waiting for the lock
+                return {"ok": True, "params": []}
             return await Plugin._apply()
 
     async def set_paused(self, paused):
-        """The frontend pauses the shader while the Quick Access menu or the Steam menu is open."""
-        async with Plugin.lock:
-            paused = bool(paused)
-            if paused == Plugin.paused:
-                return {"ok": True, "params": []}
-            Plugin.paused = paused
-            if paused:
-                _repainter.set(False)
-                await Plugin._set_effect(None)
-                return {"ok": True, "params": []}
-            return await Plugin._apply()
+        """The frontend pauses the shader while the Quick Access menu, the Steam menu or one of
+        DeckGlass' dialogs is open."""
+        return await Plugin._set_pause_reason("menu", bool(paused))
+
+    @staticmethod
+    def _focus_watch():
+        """Follows gamescope's GAMESCOPE_FOCUSED_APP (xprop -spy: no polling). 769 is Steam's own
+        interface; when it is in front of a running game (library, store, game overview …) the shader
+        pauses. Counted only after the game itself was seen in front once, so a gamescope that does
+        not report this cannot keep the shader paused for good."""
+        env = dict(os.environ)
+        env["DISPLAY"] = ":0"
+        env["LD_LIBRARY_PATH"] = ""
+        pat = re.compile(r"GAMESCOPE_FOCUSED_APP\(CARDINAL\)\s*=\s*(\d+)")
+        while not Plugin.focus_stop:
+            try:
+                proc = subprocess.Popen(["xprop", "-root", "-spy", "GAMESCOPE_FOCUSED_APP"], env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            except OSError as e:
+                logger.warning(f"focus watch: {e}")
+                time.sleep(30)
+                continue
+            Plugin.focus_proc = proc
+            for line in proc.stdout:
+                m = pat.search(line)
+                if m and Plugin.loop:
+                    asyncio.run_coroutine_threadsafe(Plugin._focus_changed(int(m.group(1))), Plugin.loop)
+            proc.wait()
+            if not Plugin.focus_stop:
+                time.sleep(5)  # gamescope restarted or xprop could not connect: try again
+
+    focus_stop = False
+    focus_proc = None
+    focused_app = None
+    game_seen_in_front = False
+
+    @staticmethod
+    async def _focus_changed(appid):
+        Plugin.focused_app = appid
+        if not Plugin.in_game:
+            return
+        if appid not in (0, STEAM_UI_APPID):
+            Plugin.game_seen_in_front = True
+        await Plugin._set_pause_reason("steam", appid == STEAM_UI_APPID and Plugin.game_seen_in_front)
 
     async def set_profile(self, enabled):
         """Per-game switch: on = store the current settings for the running game."""
@@ -1489,6 +1563,12 @@ class Plugin:
                 # left over from before a restart of the Deck: that is not a crash
                 logger.info("ignoring crash guard from a previous boot")
             _clear_guard()
+        # 1.4.5: shading Steam's interface is experimental (it can freeze Steam's interface) and
+        # starts switched off once, also for whoever had it on before.
+        if not Plugin.settings.get("steam_ui_reset_145"):
+            Plugin.settings["only_in_game"] = True
+            Plugin.settings["steam_ui_reset_145"] = True
+            Plugin._save()
         # A globally applied shader (also on the Steam UI) starts switched off after a
         # restart, so a too coarse setting can never lock the user out.
         if not Plugin.settings.get("only_in_game", True) and Plugin.settings.get("enabled"):
@@ -1497,10 +1577,16 @@ class Plugin:
         async with Plugin.lock:
             await Plugin._apply()
         Plugin.tell_task = asyncio.get_running_loop().create_task(Plugin._tell_loop())
+        Plugin.loop = asyncio.get_running_loop()
+        Plugin.focus_stop = False
+        threading.Thread(target=Plugin._focus_watch, name="deckglass-focus", daemon=True).start()
         logger.info("DeckGlass ready")
 
     async def _unload(self):
         shared_remove("deckglass")
+        Plugin.focus_stop = True
+        if Plugin.focus_proc and Plugin.focus_proc.poll() is None:
+            Plugin.focus_proc.kill()
         for t in (Plugin.switch_task, Plugin.guard_task, getattr(Plugin, "tell_task", None)):
             if t and not t.done():
                 t.cancel()
