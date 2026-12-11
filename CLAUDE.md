@@ -33,3 +33,9 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 - Frontend schickt jede Sekunde `heartbeat`. Backend (`_FreezeWatch`, `_freeze_loop`) liest jede Sekunde die CPU-Zeit aller `steamwebhelper`-Prozesse aus /proc (Zombies ausgenommen). Eingriff nur, wenn das Frontend ≥ 8 s stumm ist UND steamwebhelper im Mittel der letzten 5 s ≥ FREEZE_CPU_CORES nutzt (max(1,5; min(2,5; 0,4 × CPU-Threads)), für andere SteamOS-Geräte). Dann SIGKILL an alle steamwebhelper; Steam baut seine Oberfläche neu auf (wie bei seinem eigenen „killing unresponsive browser“). Höchstens alle 60 s, und erst wieder nach einem neuen Heartbeat. Ruhezustand: Sprung zwischen CLOCK_BOOTTIME und monotonic setzt die Stille zurück.
 - Auf dem Deck bestätigt (11.12., 16:38): Freeze erkannt und behoben, insgesamt etwa 10 s verloren. Log „freeze watch: …“ zeigt jeden Schritt.
 - Nach dem Neustart kam der Shader erst nach einmal Schnellmenü auf/zu zurück (Backend hielt die Pause „menu“ vom eingefrorenen Menü, das neue Frontend wusste nichts davon). Fix: Frontend schickt beim Start `set_paused(false)`.
+
+## Grundsatz zu den Freezes (Besitzer, 11.12.)
+
+- Die Ursache ist nach Wochen unbekannt. Deshalb werden alle Faktoren minimiert, statt einen Schuldigen zu suchen: so wenig wie möglich in gamescope und an Steams Oberfläche tun, solange Steams Menüs offen sind; Freezes, die trotzdem kommen, kurz halten (Freeze-Wächter).
+- Nichts wahllos weglassen: Manches hält etwas stabil, das wir nicht verstehen (Beispiel `reapply` beim Öffnen des Panels). Immer nur eine Sache ändern, einzeln testen lassen.
+- Offener Kandidat für später (erst wenn 1.4.6 stabil läuft): Apply im Parameter-Dialog während der Pause nur speichern, gamescope erst beim Wiedereinsetzen anfassen (bisher schickt jedes Apply Uniform-Werte an gamescope, jede zwingt ein neues Bild).
