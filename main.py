@@ -674,14 +674,15 @@ def _xprop_set(value):
 # killing its browser ("killing unresponsive browser"), the game keeps running. DeckGlass' backend is a
 # process of its own and keeps running meanwhile: when the frontend (it runs inside Steam's interface)
 # has been silent for FREEZE_PROBE_AFTER_S, it asks Steam's interface directly over Steam's debugger
-# connection (the one Decky depends on); no answer within FREEZE_PROBE_TIMEOUT_S: first it stops the
-# stuck script (Runtime.terminateExecution, nothing restarts, the game stays in front); if Steam still
-# does not answer, it ends the browser, so Steam rebuilds its interface right away. No CPU rule: it
-# works the same on every device.
+# connection (the one Decky depends on); no answer within FREEZE_PROBE_TIMEOUT_S: first it reloads only
+# the hung SharedJSContext (Page.reload; the rest of Steam's browser stays, so the game may stay in
+# front); if Steam still does not answer, it ends the browser, so Steam rebuilds its interface right
+# away. No CPU rule: it works the same on every device. (Stopping the stuck script with
+# Runtime.terminateExecution was tried in an earlier 1.4.9 and did not end the freeze.)
 FREEZE_PROBE_AFTER_S = 3.0  # frontend heartbeat missing this long: ask Steam's interface directly
 FREEZE_PROBE_TIMEOUT_S = 3.0  # Steam's interface does not answer this long: it is hung
-FREEZE_AFTER_STOP_S = 2.0     # after stopping the stuck script: wait this long, then ask again; still no
-                              # answer within FREEZE_PROBE_TIMEOUT_S: restart Steam's interface
+FREEZE_AFTER_RELOAD_S = 3.0   # after reloading Steam's SharedJSContext: wait this long, then ask again;
+                              # still no answer within FREEZE_PROBE_TIMEOUT_S: restart Steam's interface
 WEBHELPER = "steamwebhelper"
 
 
@@ -833,10 +834,10 @@ def _cef_probe(timeout):
     return _cef_call("Runtime.evaluate", {"expression": "1+1", "returnByValue": True}, timeout)
 
 
-def _cef_stop_script():
-    """Stops the JavaScript that is running in Steam's interface right now (the stuck loop of a freeze).
-    Chromium handles this command even while the script runs. Nothing is restarted."""
-    return _cef_call("Runtime.terminateExecution", {}, 2.0)
+def _cef_reload_context():
+    """Reloads only Steam's SharedJSContext (where Steam's logic and Decky run). The browser itself
+    carries out the reload, not the hung page, and the rest of Steam's browser keeps running."""
+    return _cef_call("Page.reload", {"ignoreCache": False}, 2.0)
 
 
 class _FreezeWatch:
@@ -849,7 +850,7 @@ class _FreezeWatch:
         self.alive_checked = 0.0  # monotonic time Steam last answered a probe during this silence
         self.restarted = False    # set on a restart, reported to the next frontend (it returns to the game)
         self.no_debugger_logged = False
-        self.stopped_at = None    # monotonic time the stuck script was stopped during this silence
+        self.reloaded_at = None   # monotonic time the SharedJSContext was reloaded during this silence
 
     def beat(self):
         now = time.monotonic()
@@ -862,9 +863,9 @@ class _FreezeWatch:
             logger.info(f"freeze watch: frontend answered again after {now - self.last_beat:.1f} s")
         self.reported = False
         self.alive_checked = 0.0
-        if self.stopped_at is not None:
-            logger.info("freeze watch: Steam's interface runs again after stopping the stuck script, no restart")
-            self.stopped_at = None
+        if self.reloaded_at is not None:
+            logger.info("freeze watch: Steam's interface runs again after reloading it, no full restart")
+            self.reloaded_at = None
         self.last_beat = now
         self.armed = True
 
@@ -890,12 +891,12 @@ class _FreezeWatch:
             logger.info(f"freeze watch: frontend silent for {silent:.1f} s, asking Steam's interface")
         if mono - self.alive_checked < 5.0:
             return None  # Steam answered a moment ago: ask again in a few seconds, not every second
-        if self.stopped_at is not None and mono - self.stopped_at < FREEZE_AFTER_STOP_S:
-            return None  # give Steam's interface a moment after the stuck script was stopped
+        if self.reloaded_at is not None and mono - self.reloaded_at < FREEZE_AFTER_RELOAD_S:
+            return None  # give Steam's interface a moment to load again
         answer = _cef_probe(FREEZE_PROBE_TIMEOUT_S)
         if answer is True:
-            if self.stopped_at is not None:
-                logger.info("freeze watch: Steam's interface answers again after stopping the stuck script, no restart")
+            if self.reloaded_at is not None:
+                logger.info("freeze watch: Steam's interface answers again after reloading it, no full restart")
             elif not self.alive_checked:
                 logger.info("freeze watch: Steam's interface answers, only DeckGlass' frontend is silent: no restart")
             self.alive_checked = time.monotonic()
@@ -907,14 +908,15 @@ class _FreezeWatch:
                 logger.warning("freeze watch: Steam's debugger connection is not reachable, cannot check: no restart")
             return None
         self.no_debugger_logged = False
-        if self.stopped_at is None:
-            # first step: stop the stuck script, keep Steam's interface (and the game in front)
-            answer = _cef_stop_script()
-            self.stopped_at = time.monotonic()
+        if self.reloaded_at is None:
+            # first step: reload only the hung SharedJSContext, keep the rest of Steam's browser
+            answer = _cef_reload_context()
+            self.reloaded_at = time.monotonic()
+            self.restarted = True  # the new frontend returns to the game if Steam's interface came to the front
             logger.warning(f"freeze watch: Steam's interface does not answer (frontend silent {silent:.1f} s): "
-                           f"stopping the stuck script ({'sent' if answer else 'no confirmation'})")
+                           f"reloading it ({'started' if answer else 'no confirmation'})")
             return None
-        why = (f"no answer for {FREEZE_PROBE_TIMEOUT_S:.0f} s even after stopping the stuck script "
+        why = (f"no answer for {FREEZE_PROBE_TIMEOUT_S:.0f} s even after reloading it "
                f"(frontend silent {silent:.1f} s)")
         # no fixed cooldown (freezes can come right after each other): a restart is only possible again
         # after the rebuilt interface has sent a heartbeat (armed), which proves it is alive; that alone
@@ -925,7 +927,7 @@ class _FreezeWatch:
         self.last_action = time.monotonic()
         self.armed = False  # again only after the rebuilt interface sends a heartbeat
         self.restarted = True
-        self.stopped_at = None
+        self.reloaded_at = None
         logger.warning(f"freeze watch: Steam's interface is hung, {why}: restarting it ({len(ticks)} processes)")
         return list(ticks)
 
@@ -1519,6 +1521,9 @@ class Plugin:
         if not _freeze.armed:
             return {"restarted": False}
         restarted, _freeze.restarted = _freeze.restarted, False
+        if restarted and Plugin.focused_app not in (None, 0, STEAM_UI_APPID):
+            logger.info("freeze watch: the game is still in front, no need to return to it")
+            restarted = False
         return {"restarted": restarted}
 
     async def freeze_note(self, text):
