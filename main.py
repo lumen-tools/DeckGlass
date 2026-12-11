@@ -968,6 +968,7 @@ class Plugin:
     last_switch = 0.0
     built = None         # (signature, fx name) of the last conversion
     runtime_ok = None    # (gamescope pids, bool): gamescope takes parameters as runtime uniforms
+    paused = False       # Quick Access menu or Steam menu open: no shader in gamescope meanwhile
     lock = None
     last_error = None
     in_game = False
@@ -1143,6 +1144,12 @@ class Plugin:
         if pids is None:
             pids = _gamescope_pids()
         restarted = bool(pids) and pids != Plugin.effect_pids
+        if name is not None and Plugin.paused:
+            # paused: the effect stays converted (Plugin.built), gamescope gets it back on resume
+            if Plugin.current_fx is None and not restarted:
+                Plugin._cancel_switch()
+                return
+            name = None
         if name is None:
             Plugin._cancel_switch()
             _xprop_set(None)
@@ -1264,7 +1271,7 @@ class Plugin:
             logger.exception(f"convert {key}")
             return {"ok": False, "error": Plugin.last_error, "params": []}
         await Plugin._set_effect(name, pids)
-        _repainter.set(bool(Plugin.runtime_ok and Plugin.runtime_ok[1])
+        _repainter.set(not Plugin.paused and bool(Plugin.runtime_ok and Plugin.runtime_ok[1])
                        and await asyncio.to_thread(_needs_repaint, Plugin._resolve_preset(key)))
         Plugin.last_error = None
         await asyncio.to_thread(Plugin._cleanup, Plugin._keep())
@@ -1400,6 +1407,19 @@ class Plugin:
             Plugin.in_game = bool(running)
             Plugin.app_id = app_id
             Plugin.app_name = app_name if app_id else None
+            return await Plugin._apply()
+
+    async def set_paused(self, paused):
+        """The frontend pauses the shader while the Quick Access menu or the Steam menu is open."""
+        async with Plugin.lock:
+            paused = bool(paused)
+            if paused == Plugin.paused:
+                return {"ok": True, "params": []}
+            Plugin.paused = paused
+            if paused:
+                _repainter.set(False)
+                await Plugin._set_effect(None)
+                return {"ok": True, "params": []}
             return await Plugin._apply()
 
     async def set_profile(self, enabled):
