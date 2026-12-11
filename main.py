@@ -1433,6 +1433,8 @@ class Plugin:
         if Plugin.current_fx is not None:
             _xprop_set(None)
             Plugin.current_fx = None
+            return True
+        return False
 
     @staticmethod
     def _want_pause():
@@ -1452,16 +1454,19 @@ class Plugin:
             return {"ok": True, "params": []}
         logger.info(f"shader {'paused' if Plugin.paused else 'resumed'} ({reason} {'on' if on else 'off'})")
         if Plugin.paused:
-            Plugin._pause_now()
-            return {"ok": True, "params": []}
+            # removed: a shader was on screen until now (the frontend then waits for gamescope's next
+            # frames before it lets Steam open the menu)
+            return {"ok": True, "params": [], "removed": Plugin._pause_now()}
         async with Plugin.lock:
             if Plugin.paused:  # paused again while waiting for the lock
                 return {"ok": True, "params": []}
             return await Plugin._apply()
 
-    async def set_paused(self, paused):
+    async def set_paused(self, paused, held=False):
         """The frontend pauses the shader while the Quick Access menu, the Steam menu or one of
-        DeckGlass' dialogs is open."""
+        DeckGlass' dialogs is open. held: Steam's menu waits to open until this returns."""
+        if held:
+            logger.info("menu held back until the shader is off")
         return await Plugin._set_pause_reason("menu", bool(paused))
 
     @staticmethod

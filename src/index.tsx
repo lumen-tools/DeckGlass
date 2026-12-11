@@ -73,7 +73,7 @@ const setProfile = callable<[boolean], ApplyResult>("set_profile");
 const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
 const getCustomDir = callable<[], string>("get_custom_dir");
 const setParams = callable<[string, Record<string, number>], ApplyResult>("set_params");
-const setPaused = callable<[boolean], ApplyResult>("set_paused");
+const setPaused = callable<[boolean, boolean?], ApplyResult & { removed?: boolean }>("set_paused");
 
 /** Whether a shader is on screen (gamescope recompiles it on every change). */
 const effectLive = (s: Settings | null) =>
@@ -844,30 +844,131 @@ function steamMenuOpen(): boolean {
 
 const POLL_MS = 50; // reading Steam's menu state costs next to nothing
 const RESUME_AFTER_MS = 1000; // menus closed this long (Steam closes and reopens them around a dropdown)
+const GAMESCOPE_FRAMES_MS = 60; // after the shader is removed: gamescope shows a few frames without it
+const OPEN_TIMEOUT_MS = 400; // the menu opens anyway if the backend does not answer in time
+
+// what the backend was last told (shared by the menu hook and the watcher)
+let pauseSent = false;
+let menuWaiting = false; // a menu is held back until the shader is off
+
+function menuStore(): any {
+  try {
+    const store: any = (Router as any)?.WindowStore ?? (window as any).SteamUIStore?.WindowStore;
+    return store?.GamepadUIMainWindowInstance?.MenuStore ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Steam button / "…" button: the shader is taken off first, the menu opens only after that.
+ *  Hooks the opening functions of Steam's menu store; any failure opens the menu normally. */
+function holdMenusUntilPaused(): (() => void) | null {
+  const ms = menuStore();
+  if (!ms) return null; // Steam's interface not ready yet: tried again by the watcher
+  const names = ["OpenSideMenu", "ToggleSideMenu", "OpenQuickAccessMenu", "OpenMainMenu"];
+  const originals: Record<string, any> = {};
+  const hadOwn: Record<string, boolean> = {};
+  let inner = 0; // Steam's own nested calls (OpenQuickAccessMenu → OpenSideMenu) pass straight through
+
+  const opens = (name: string, args: any[]): boolean => {
+    // 1 = Steam menu, 2 = Quick Access menu, 0 = close
+    const target = name === "OpenQuickAccessMenu" ? 2 : name === "OpenMainMenu" ? 1 : args[0] ?? 0;
+    return target !== 0 && (ms.m_eOpenSideMenu ?? 0) !== target;
+  };
+
+  for (const name of names) {
+    const orig = ms[name];
+    if (typeof orig !== "function") continue;
+    originals[name] = orig;
+    hadOwn[name] = Object.prototype.hasOwnProperty.call(ms, name);
+    const call = (args: any[]) => {
+      inner++;
+      try {
+        return orig.apply(ms, args);
+      } finally {
+        inner--;
+      }
+    };
+    const wrapped = function (this: any, ...args: any[]) {
+      if (menuWaiting && inner === 0) return undefined; // another press while one waits for the shader
+      let hold = false;
+      try {
+        hold = inner === 0 && !pauseSent && openDialogs === 0 && opens(name, args);
+      } catch {
+        hold = false;
+      }
+      if (!hold) return call(args);
+      menuWaiting = true;
+      pauseSent = true;
+      let done = false;
+      const open = () => {
+        if (done) return;
+        done = true;
+        menuWaiting = false;
+        try {
+          call(args);
+        } catch {
+          /* Steam's own error, nothing to add */
+        }
+      };
+      setTimeout(open, OPEN_TIMEOUT_MS);
+      setPaused(true, true)
+        .then((r) => {
+          if (r?.removed) setTimeout(open, GAMESCOPE_FRAMES_MS);
+          else open();
+        })
+        .catch(open);
+      return undefined;
+    };
+    try {
+      ms[name] = wrapped;
+      if (ms[name] !== wrapped) delete originals[name];
+    } catch {
+      delete originals[name];
+    }
+  }
+  return () => {
+    for (const name of Object.keys(originals)) {
+      try {
+        if (hadOwn[name]) ms[name] = originals[name];
+        else delete ms[name];
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+}
 
 function startPauseWatcher() {
-  let paused = false;
   let closedSince = 0;
   const tick = () => {
-    const open = openDialogs > 0 || steamMenuOpen();
+    const open = openDialogs > 0 || menuWaiting || steamMenuOpen();
     if (open) {
       closedSince = 0;
-      if (!paused) {
-        paused = true;
+      if (!pauseSent) {
+        pauseSent = true;
         setPaused(true).catch(() => {});
       }
     } else {
       if (!closedSince) closedSince = Date.now();
-      if (paused && Date.now() - closedSince >= RESUME_AFTER_MS) {
-        paused = false;
+      if (pauseSent && Date.now() - closedSince >= RESUME_AFTER_MS) {
+        pauseSent = false;
         setPaused(false).catch(() => {});
       }
     }
   };
-  const timer = setInterval(tick, POLL_MS);
+  let unhook = holdMenusUntilPaused();
+  const timer = setInterval(() => {
+    if (!unhook) unhook = holdMenusUntilPaused();
+    tick();
+  }, POLL_MS);
   return () => {
     clearInterval(timer);
-    if (paused) setPaused(false).catch(() => {});
+    unhook?.();
+    if (pauseSent) {
+      pauseSent = false;
+      setPaused(false).catch(() => {});
+    }
   };
 }
 
