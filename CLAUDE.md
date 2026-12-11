@@ -9,17 +9,20 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 - **Reshadeck:** Original-Autoren und Lizenz (GPL-3.0) von Reshadeck bleiben genannt.
 - **Releases sind zuerst Entwürfe:** Der Release-Workflow legt jedes Release als Entwurf (Draft) an, nur für den Besitzer sichtbar. Er testet und veröffentlicht nach seinem OK selbst (Release → Edit → „Publish release“, setzt dabei den Tag); Claude-Sitzungen dürfen Releases nicht bearbeiten. Soll ein Entwurf neu gebaut werden, muss der Besitzer ihn zuerst löschen, sonst überspringt der Workflow den Build.
 
-## Freeze von Steams Oberfläche (offen, Stand 11.12.)
+## Freeze von Steams Oberfläche (Stand 11.12., Fix in 1.4.5 wird getestet)
 
 - Besitzer: Steams Oberfläche friert ~3 min ein, Spiel langsam (GPU-Takt fällt auf ~250 MHz, weil Steams Prozesse ~4,5 CPU-Kerne belegen), fängt sich erst, wenn Steam die Oberfläche abschießt (`killing unresponsive browser`). Tritt bei der Nutzung auf (Schnellmenü auf/zu, Save States, Einstellungen), nicht beim Beenden.
 - Belegt mit JS-Stapeln aus dem Freeze (Diagnose über Steams DevTools-Port, lokaler Branch `diagnose`, nie auf GitHub): Steams eigener Fokus-Code (`OnFocusInternal`, `OnDOMFocus`; Steam-Quelle ricewind012/steam-ui-unobfuscated `11131.js`/`4690.js`) plus ständiges React-Neuzeichnen, kein Plugin-Code im Stapel. Beginn jeweils < 0,2 s nachdem das Schnellmenü wieder aufging und das Panel neu einhängte. Ursache nicht belegt.
 - Versuch 1.4.5 (verworfen, zurück auf 1.4.4): Panel aus Zwischenspeicher ohne „Loading …“-Seite. Folgen: Schnellmenü blieb nach Save-State-Wahl offen (das Schließen in 1.4.4 war eine Nebenwirkung der leeren Seite: Steam fand nichts zum Fokussieren und schloss das Menü), eigenes Schließen per `Navigation.CloseSideMenus` kämpfte mit Steams Wiederöffnen; und mit diesem Stand fror das Deck einmal beim Beenden eines Spiels komplett ein (11:36, vorher laut Besitzer nie). Code steht in der Git-Historie (Commits vom 11.12.).
-- Diagnose nie mit Versionsnummer auf GitHub. Bis der Besitzer es freigibt: keine Entwürfe, nur ZIPs direkt im Chat.
+- Diagnose nie mit Versionsnummer auf GitHub.
+- Vermutete Ursache (Idee des Besitzers): DeckGlass ist das einzige Plugin, das gamescope verändert (ReShade-Effekt). Mit der Pause in 1.4.5 (kein Effekt in gamescope, solange Steams Menüs im Bild sind) ließ sich der Freeze in 10 min Dauertest nicht mehr auslösen; teils nur noch ein kurzes Glitchen des Menüs. Noch nicht über Tage bestätigt; Gegenprobe: globaler Schalter an (keine Pause).
 
-## Pause 1.4.5 (Test-ZIP 11.12., nachmittags)
+## Pause 1.4.5 (Entwurf 11.12. vom Besitzer freigegeben, genau der getestete Stand)
 
 - Erkennung Menüs: `Router.WindowStore.GamepadUIMainWindowInstance.MenuStore.m_eOpenSideMenu` (1 Steam-Menü, 2 Schnellmenü) bzw. `IsAnySideMenuVisible()`, alle 50 ms gelesen. Der Vorversuch (Fensternamen/`document.hidden`) hat nie angeschlagen.
 - Steam-Oberfläche vor dem Spiel: Backend liest `GAMESCOPE_FOCUSED_APP` per `xprop -root -spy` (769 = Steam), zählt erst, nachdem das Spiel selbst einmal vorne war.
 - Pausieren läuft ohne Lock (`_pause_now`), damit eine laufende Konvertierung es nicht verzögert. Fortsetzen nach 1 s geschlossenen Menüs, mit Lock über `_apply`.
+- Globaler Schalter („Also on Steam's interface“, intern `only_in_game` = false) an: keine Pause (`_want_pause`). gamescope shadet nur die unterste Ebene (`layers.get(0)` in `vulkan_composite`), Steams Seitenmenüs über einem Spiel also nie, auch nicht in 1.4.4.
 - Sonst alles wie 1.4.4 (Besitzer ausdrücklich): nur Pause + Beschriftung des Schalters. Retro Crisis gehört ins ZIP (Release-Asset per curl von github.com/…/releases/download/ ladbar).
 - Reihenfolge (Besitzer ausdrücklich): erst Shader weg, dann Menü auf. Dafür sind `OpenSideMenu`, `ToggleSideMenu`, `OpenQuickAccessMenu`, `OpenMainMenu` des MenuStore umhüllt: Öffnen wartet auf `set_paused` (+60 ms, wenn ein Effekt entfernt wurde, höchstens 400 ms). Log-Zeile „menu held back until the shader is off“ zeigt, dass es greift. Schließen: Shader erst 1 s nach komplett geschlossenem Menü.
+- Nicht übernommen (nur ausprobiert, ungetestet, Besitzer wollte den getesteten Stand): nach dem Entfernen per Uniform-Nachricht ein neues Bild erzwingen (gamescope zeichnet beim Entfernen sonst nicht neu) und 100 ms statt 60 ms; beim Schließen 0,3 s nach „nicht sichtbar“ plus Dropdown-Erkennung (`onMenuOpened`) statt fester Sekunde. gamescope meldet nur beim Einschalten zurück (`effect_ready` im gamescope_reshade-Protokoll), beim Ausschalten nie.
