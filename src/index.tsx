@@ -467,12 +467,12 @@ function Content() {
     cache.states = v;
     setStatesState(v);
   };
+  // the cache is updated right away, also when this panel was closed in the meantime (React skips
+  // state updates of a closed panel, the next one opens from the cache)
   const setSettings = (v: Settings | null | ((prev: Settings | null) => Settings | null)) => {
-    setSettingsState((prev) => {
-      const next = typeof v === "function" ? v(prev) : v;
-      if (next) cache.settings = next;
-      return next;
-    });
+    const next = typeof v === "function" ? v(cache.settings) : v;
+    if (next) cache.settings = next;
+    setSettingsState(next);
   };
 
   const run = async (fn: () => Promise<ApplyResult>) => {
@@ -484,6 +484,9 @@ function Content() {
       setError(String(e));
     } finally {
       setBusy(false);
+      // the Quick Access menu may have closed and reopened during the action (dropdowns do that):
+      // the panel that is open now shows the result
+      notifyChanged();
     }
   };
 
