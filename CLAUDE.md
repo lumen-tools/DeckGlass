@@ -9,10 +9,10 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 - **Reshadeck:** Original-Autoren und Lizenz (GPL-3.0) von Reshadeck bleiben genannt.
 - **Releases sind zuerst Entwürfe:** Der Release-Workflow legt jedes Release als Entwurf (Draft) an, nur für den Besitzer sichtbar. Er testet und veröffentlicht nach seinem OK selbst (Release → Edit → „Publish release“, setzt dabei den Tag); Claude-Sitzungen dürfen Releases nicht bearbeiten. Soll ein Entwurf neu gebaut werden, muss der Besitzer ihn zuerst löschen, sonst überspringt der Workflow den Build.
 
-## Freeze von Steams Oberfläche (gelöst in 1.4.6, Stand 11.12.)
+## Freeze von Steams Oberfläche (gelöst in 1.4.5, Stand 11.12.)
 
 - Besitzer: Steams Oberfläche friert ~3 min ein, Spiel langsam (GPU-Takt fällt auf ~250 MHz, weil Steams Prozesse ~4,5 CPU-Kerne belegen), fängt sich erst, wenn Steam die Oberfläche abschießt (`killing unresponsive browser`).
 - Belegt mit JS-Stapeln aus dem Freeze (Diagnose über Steams DevTools-Port, lokaler Branch `diagnose`, nicht auf GitHub): Steams eigener Fokus-Code (`OnFocusInternal` = Fenster bekommt Fokus, `OnDOMFocus`; Steam-Quelle ricewind012/steam-ui-unobfuscated `11131.js`/`4690.js`) plus ständiges React-Neuzeichnen, kein Plugin-Code im Stapel. Beginn jeweils < 0,2 s nachdem nach einer Dropdown-Wahl (Save State) das Schnellmenü wieder aufging und das Panel neu einhängte, aber nur „Loading …“ zeigte (nichts Fokussierbares). Das dauerte bei DeckGlass 160–290 ms, weil dieselbe Wahl im Backend einen Shader-Bau startet (get_library sonst 11–25 ms). gamescope wechselte erst danach. Warum Steams Fokus-Code dabei kreist, ist nicht belegt.
-- Lösung 1.4.6: Panel rendert sofort aus einem Zwischenspeicher (`cache` in `src/index.tsx`, beim Plugin-Start und bei jeder Aktualisierung gefüllt); nur vor der allerersten Antwort ein fokussierbarer „Loading …“-Knopf. Kein „Converting …“-Zeilenwechsel mehr beim Öffnen. Nicht wieder einen leeren Platzhalter einbauen.
+- Lösung 1.4.5: Panel rendert sofort aus einem Zwischenspeicher (`cache` in `src/index.tsx`, beim Plugin-Start und bei jeder Aktualisierung gefüllt); nur vor der allerersten Antwort ein fokussierbarer „Loading …“-Knopf. Kein „Converting …“-Zeilenwechsel mehr beim Öffnen. Nicht wieder einen leeren Platzhalter einbauen.
 - Der Mango Limiter hat auch einen „Loading…“-Platzhalter und ein Dropdown, seine Daten kommen aber in wenigen ms (kein schwerer Backend-Auftrag bei der Wahl).
-- Diagnose-Entwurf v1.4.5 auf GitHub löscht der Besitzer selbst; deshalb 1.4.6.
+- Der Diagnose-Build lief nur lokal; Diagnose nie mit Versionsnummer auf GitHub bauen (Wunsch des Besitzers).

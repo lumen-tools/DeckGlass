@@ -1,6 +1,6 @@
 {
   "name": "deckglass",
-  "version": "1.4.6",
+  "version": "1.4.5",
   "description": "RetroArch slang shaders for the whole Steam Deck screen, via gamescope ReShade",
   "type": "module",
   "scripts": {
