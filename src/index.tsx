@@ -719,12 +719,14 @@ function Content() {
             selectedOption={settings.state}
             disabled={!states.length}
             onChange={async (o) => {
-              // close the Quick Access menu right away, so the game with the new shader is visible
-              Navigation.CloseSideMenus();
+              const chosenAt = Date.now();
               const target = states.find((s) => s.name === o.data)?.preset ?? null;
               await run(() =>
                 withNotice(!!settings.app_id || !settings.only_in_game, target, () => loadState(o.data))
               );
+              // Steam reopens the Quick Access menu by itself right after a dropdown choice; close it
+              // once that has happened (and the new shader is loaded), so the game is visible.
+              setTimeout(() => Navigation.CloseSideMenus(), Math.max(0, 500 - (Date.now() - chosenAt)));
               await refresh();
             }}
           />
