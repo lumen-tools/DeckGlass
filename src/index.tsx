@@ -982,6 +982,10 @@ export default definePlugin(() => {
       .catch(() => {});
   };
   report();
+  // A fresh frontend (plugin start, or Steam's interface rebuilt after a freeze) has no menu open: the
+  // backend may still keep a pause from before (the menu that froze), so it is lifted here; if a menu is
+  // open after all, the watcher pauses again within 50 ms.
+  setPaused(false).catch(() => {});
   const stopPause = startPauseWatcher();
   // tells the backend once a second that Steam's interface is responsive (freeze watch)
   heartbeat().catch(() => {});
