@@ -1315,6 +1315,9 @@ class Plugin:
                 Plugin.settings["oled_defringe"] = bool(changes["oled_defringe"])
             if "only_in_game" in changes:
                 Plugin.settings["only_in_game"] = bool(changes["only_in_game"])
+                Plugin.paused = Plugin._want_pause()
+                if Plugin.paused:
+                    Plugin._pause_now()
             Plugin._save()
             return await Plugin._apply()
 
@@ -1414,7 +1417,7 @@ class Plugin:
             Plugin.game_seen_in_front = bool(running) and Plugin.focused_app not in (None, 0, STEAM_UI_APPID)
             if not running:
                 Plugin.pause_reasons.discard("steam")
-                Plugin.paused = bool(Plugin.pause_reasons)
+                Plugin.paused = Plugin._want_pause()
             return await Plugin._apply()
 
     # ------------------------------------------------------------------ pause while Steam's UI is on screen
@@ -1432,13 +1435,19 @@ class Plugin:
             Plugin.current_fx = None
 
     @staticmethod
+    def _want_pause():
+        """Pause only with the global switch off: with it on, the shader is meant to stay on Steam's
+        interface too."""
+        return bool(Plugin.pause_reasons) and Plugin.settings.get("only_in_game", True)
+
+    @staticmethod
     async def _set_pause_reason(reason, on):
         was = Plugin.paused
         if on:
             Plugin.pause_reasons.add(reason)
         else:
             Plugin.pause_reasons.discard(reason)
-        Plugin.paused = bool(Plugin.pause_reasons)
+        Plugin.paused = Plugin._want_pause()
         if Plugin.paused == was:
             return {"ok": True, "params": []}
         logger.info(f"shader {'paused' if Plugin.paused else 'resumed'} ({reason} {'on' if on else 'off'})")
