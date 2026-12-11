@@ -6,6 +6,7 @@ import {
   DropdownOption,
   Focusable,
   ModalRoot,
+  Navigation,
   PanelSection,
   PanelSectionRow,
   Router,
@@ -718,6 +719,8 @@ function Content() {
             selectedOption={settings.state}
             disabled={!states.length}
             onChange={async (o) => {
+              // close the Quick Access menu right away, so the game with the new shader is visible
+              Navigation.CloseSideMenus();
               const target = states.find((s) => s.name === o.data)?.preset ?? null;
               await run(() =>
                 withNotice(!!settings.app_id || !settings.only_in_game, target, () => loadState(o.data))
