@@ -541,17 +541,6 @@ def _uniform_msg(reshade, name, value):
 
 
 def _reshade_set_uniforms(values):
-    t0 = time.monotonic()
-    ok = False
-    try:
-        ok = _reshade_set_uniforms_inner(values)
-        return ok
-    finally:
-        diag(f"backend: gamescope_reshade {'check' if values is None else f'{len(values)} values'} "
-             f"-> {'ok' if ok else 'failed'} in {(time.monotonic() - t0) * 1000:.0f} ms")
-
-
-def _reshade_set_uniforms_inner(values):
     """Sets runtime uniforms <RUNTIME_PREFIX><name> = value (float) in gamescope.
     values=None only checks that gamescope offers the protocol. Returns True on success."""
     for path in _gamescope_sockets():
@@ -607,7 +596,6 @@ class _Repainter:
             return
         self.active = on
         logger.info("repainting while the picture is still: " + ("on" if on else "off"))
-        diag("backend: repainting " + ("on" if on else "off"))
         if on and not (self.thread and self.thread.is_alive()):
             self.thread = threading.Thread(target=self._run, name="deckglass-repaint", daemon=True)
             self.thread.start()
@@ -658,258 +646,7 @@ class _Repainter:
 _repainter = _Repainter()
 
 
-# ====================================================================== diagnostics (test build)
-# Records what happens around a freeze of Steam's interface, so its cause can be found from one
-# occurrence. Nothing here changes how DeckGlass works.
-#  - every second: GPU load, GPU clock, free memory, system load and the processes using the most
-#    CPU in that second (for Steam's web helper also which part: renderer, GPU process, ...)
-#  - the panel's heartbeat (every 0.5 s): if it stops, Steam's interface is blocked
-#  - every action in the panel and every dialog, every call to gamescope, with its duration
-#  - a report is written by itself when the heartbeat stops for 5 s or Steam kills its interface
-#    as unresponsive (webhelper.txt), and on "Save report now": ~/DeckGlass/Diagnose/
-DIAG_DIR = os.path.join(decky.DECKY_USER_HOME, "DeckGlass", "Diagnose")
-DIAG_LOG = os.path.join(DIAG_DIR, "diagnose.log")
-STEAM_LOGS = os.path.join(decky.DECKY_USER_HOME, ".local", "share", "Steam", "logs")
-_diag_lock = threading.Lock()
-_diag = {"beat": 0.0, "beat_seq": 0, "silent_since": 0.0, "freeze_at": 0.0, "reported": 0.0,
-         "wh_size": -1, "last_report": "", "started": time.time()}
-
-
-def _diag_now():
-    t = time.time()
-    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f".{int(t * 1000) % 1000:03d}"
-
-
-def diag(msg):
-    line = f"[{_diag_now()}] {msg}\n"
-    try:
-        with _diag_lock:
-            os.makedirs(DIAG_DIR, exist_ok=True)
-            with open(DIAG_LOG, "a", encoding="utf-8") as f:
-                f.write(line)
-    except OSError:
-        pass
-
-
-def _diag_timed(what, fn, *args):
-    t0 = time.monotonic()
-    try:
-        return fn(*args)
-    finally:
-        diag(f"backend: {what} took {(time.monotonic() - t0) * 1000:.0f} ms")
-
-
-def _read(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except OSError:
-        return ""
-
-
-def _gpu_paths():
-    import glob
-    busy = sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"))
-    return busy[0] if busy else "", (os.path.join(os.path.dirname(busy[0]), "pp_dpm_sclk") if busy else "")
-
-
-class _Sampler:
-    """Once a second: system state, heartbeat check, freeze reports."""
-
-    def __init__(self):
-        self.prev = {}      # pid -> cpu ticks
-        self.names = {}     # pid -> name
-        self.prev_t = None
-        self.busy, self.sclk = _gpu_paths()
-        self.hz = os.sysconf("SC_CLK_TCK")
-        self.thread = threading.Thread(target=self._run, name="deckglass-diag", daemon=True)
-
-    def start(self):
-        self.thread.start()
-
-    def _name(self, pid):
-        n = self.names.get(pid)
-        if n is None:
-            n = _read(f"/proc/{pid}/comm").strip() or "?"
-            if n.startswith("steamwebhelper"):
-                cmd = _read(f"/proc/{pid}/cmdline").split("\0")
-                kind = next((c[7:] for c in cmd if c.startswith("--type=")), "browser")
-                sub = next((c[19:] for c in cmd if c.startswith("--utility-sub-type=")), "")
-                n = f"steamwebhelper[{kind}{':' + sub.rsplit('.', 1)[-1] if sub else ''}]"
-            self.names[pid] = n
-        return n
-
-    def _top(self):
-        now = time.monotonic()
-        cur = {}
-        for d in os.listdir("/proc"):
-            if not d.isdigit():
-                continue
-            s = _read(f"/proc/{d}/stat")
-            if not s:
-                continue
-            try:
-                parts = s[s.rindex(")") + 2:].split()
-                cur[int(d)] = (int(parts[11]) + int(parts[12]), int(parts[21]) * os.sysconf("SC_PAGE_SIZE"))
-            except (ValueError, IndexError):
-                continue
-        out = []
-        if self.prev_t is not None:
-            dt = max(now - self.prev_t, 0.001)
-            for pid, (ticks, rss) in cur.items():
-                d = ticks - self.prev.get(pid, ticks)
-                if d > 0:
-                    out.append((d / self.hz / dt * 100, pid, rss))
-        self.prev = {p: v[0] for p, v in cur.items()}
-        self.names = {p: n for p, n in self.names.items() if p in cur}
-        self.prev_t = now
-        out.sort(reverse=True)
-        return " ".join(f"{self._name(pid)}({pid})={pct:.0f}%/{rss // 1048576}MB" for pct, pid, rss in out[:6])
-
-    def _system(self):
-        gpu = _read(self.busy).strip() if self.busy else "?"
-        sclk = next((ln.split(":")[1].strip() for ln in _read(self.sclk).splitlines() if ln.endswith("*")), "?") \
-            if self.sclk else "?"
-        mem = next((int(ln.split()[1]) // 1024 for ln in _read("/proc/meminfo").splitlines()
-                    if ln.startswith("MemAvailable")), -1)
-        load = _read("/proc/loadavg").split(" ")[0]
-        return f"gpu={gpu}% sclk={sclk} mem_free={mem}MB load={load}"
-
-    def _steam_killed(self):
-        """New lines in Steam's webhelper.txt about killing an unresponsive browser."""
-        path = os.path.join(STEAM_LOGS, "webhelper.txt")
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            return False
-        last = _diag["wh_size"]
-        _diag["wh_size"] = size
-        if last < 0 or size <= last:
-            return False
-        try:
-            with open(path, "rb") as f:
-                f.seek(last)
-                new = f.read(size - last).decode(errors="replace")
-        except OSError:
-            return False
-        for ln in new.splitlines():
-            if "unresponsive" in ln or "WasHidden" in ln:
-                diag(f"steam: {ln.strip()}")
-        return "killing unresponsive browser" in new
-
-    def _run(self):
-        while True:
-            try:
-                now = time.time()
-                beat = _diag["beat"]
-                age = now - beat if beat else -1
-                diag(f"sample: {self._system()} panel_heartbeat_age={age:.1f}s | top: {self._top()}")
-                if beat and age < 2 and _diag["silent_since"]:
-                    diag(f"panel heartbeat back after {now - _diag['silent_since']:.1f}s")
-                    _diag["silent_since"] = 0.0
-                if beat and age > 2 and not _diag["silent_since"]:
-                    _diag["silent_since"] = beat
-                    diag(f"FREEZE? the panel's heartbeat stopped at {time.strftime('%H:%M:%S', time.localtime(beat))}")
-                if beat and age > 5 and not _diag["freeze_at"]:
-                    _diag["freeze_at"] = beat
-                if self._steam_killed():
-                    diag("FREEZE: Steam killed its interface as unresponsive")
-                    _diag["freeze_at"] = _diag["freeze_at"] or now - 140
-                    _diag["kill_at"] = now
-                fa = _diag["freeze_at"]
-                # report once the interface is back (heartbeat again) or 30 s after Steam's kill
-                if fa and fa > _diag["reported"] and (
-                        (beat and now - beat < 2) or (_diag.get("kill_at") and now - _diag["kill_at"] > 30)):
-                    _diag["reported"] = fa
-                    write_report(fa - 180, "automatic: freeze detected")
-                    _diag["freeze_at"] = 0.0
-                    _diag.pop("kill_at", None)
-            except Exception as e:  # noqa: BLE001
-                diag(f"sampler error: {type(e).__name__}: {e}")
-            time.sleep(1.0)
-
-
-def _lines_since(path, since, parse):
-    """Lines of a log whose timestamp (parse(line) -> epoch or None) is at or after since."""
-    out, keep = [], False
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for ln in f:
-                t = parse(ln)
-                if t is not None:
-                    keep = t >= since
-                if keep:
-                    out.append(ln.rstrip("\n"))
-    except OSError:
-        return [f"({path}: not readable)"]
-    return out[-4000:]
-
-
-def _parse_bracket(ln):  # "[2026-12-11 10:09:31] ..." (Steam) and "[2026-12-11 10:09:31.123] ..." (this log)
-    if len(ln) > 20 and ln[0] == "[" and ln[5] == "-" and ln[11] in " T":
-        try:
-            return time.mktime(time.strptime(ln[1:20], "%Y-%m-%d %H:%M:%S"))
-        except ValueError:
-            return None
-    return None
-
-
-def _parse_cef(ln):  # "[pid:tid:1211/100931.955053:..."
-    try:
-        stamp = ln.split(":")[2]
-        md, hms = stamp.split("/")
-        y = time.localtime().tm_year
-        return time.mktime(time.strptime(f"{y}{md}{hms[:6]}", "%Y%m%d%H%M%S"))
-    except (IndexError, ValueError):
-        return None
-
-
-def write_report(since, why):
-    """One file with everything around the freeze: this log, Steam's logs and the journals."""
-    name = time.strftime("report-%Y-%m-%d_%H-%M-%S.txt")
-    path = os.path.join(DIAG_DIR, name)
-    since_s = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since))
-    parts = [f"DeckGlass diagnostic report ({why}), from {since_s}\n"]
-    parts.append("===== DeckGlass diagnose.log\n" + "\n".join(_lines_since(DIAG_LOG, since, _parse_bracket)))
-    parts.append("===== Steam webhelper.txt\n" + "\n".join(
-        _lines_since(os.path.join(STEAM_LOGS, "webhelper.txt"), since, _parse_bracket)))
-    parts.append("===== Steam cef_log.txt\n" + "\n".join(
-        _lines_since(os.path.join(STEAM_LOGS, "cef_log.txt"), since, _parse_cef)))
-    parts.append("===== Steam console_log.txt\n" + "\n".join(
-        _lines_since(os.path.join(STEAM_LOGS, "console_log.txt"), since, _parse_bracket)))
-    env = dict(os.environ, LD_LIBRARY_PATH="", LC_ALL="C")
-    for title, cmd in (("system journal", ["journalctl", "-b", "0", "--since", since_s, "--no-pager"]),
-                       ("user journal", ["journalctl", "--user", "-b", "0", "--since", since_s, "--no-pager"])):
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
-            parts.append(f"===== {title}\n" + (r.stdout or r.stderr)[-2_000_000:])
-        except (OSError, subprocess.TimeoutExpired) as e:
-            parts.append(f"===== {title}\n({e})")
-    try:
-        os.makedirs(DIAG_DIR, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("\n\n".join(parts) + "\n")
-        _diag["last_report"] = path
-        diag(f"report written: {path}")
-        logger.info(f"diagnostic report written: {path}")
-    except OSError as e:
-        diag(f"report failed: {e}")
-    return path
-
-
-_sampler = _Sampler()
-# ====================================================================== end of diagnostics
-
-
 def _xprop_set(value):
-    t0 = time.monotonic()
-    try:
-        return _xprop_set_inner(value)
-    finally:
-        diag(f"backend: xprop GAMESCOPE_RESHADE_EFFECT={value or '(removed)'} took {(time.monotonic() - t0) * 1000:.0f} ms")
-
-
-def _xprop_set_inner(value):
     env = dict(os.environ)
     env["DISPLAY"] = ":0"
     env["LD_LIBRARY_PATH"] = ""
@@ -1449,7 +1186,6 @@ class Plugin:
         name = Plugin.pending_fx
         Plugin.pending_fx = None
         _write_guard(name, pids, Plugin.app_id if Plugin._active() is not Plugin.settings else None)
-        diag(f"backend: switching gamescope to effect {name}")
         _xprop_set(name)
         Plugin.last_switch = time.monotonic()
         if Plugin.guard_task:
@@ -1511,7 +1247,7 @@ class Plugin:
         pids = await asyncio.to_thread(_gamescope_pids)
         runtime = await asyncio.to_thread(Plugin._runtime_supported, pids)
         try:
-            name, plist = await asyncio.to_thread(_diag_timed, f"build {key}", Plugin._build, key, runtime)
+            name, plist = await asyncio.to_thread(Plugin._build, key, runtime)
             if runtime:
                 # values first, so the effect shows them from its first frame on
                 values = {p["name"]: p["value"] for p in plist}
@@ -1693,31 +1429,9 @@ class Plugin:
         async with Plugin.lock:
             return await Plugin._apply()
 
-    # ------------------------------------------------------------------ diagnostics
-    async def diag_beat(self, seq, drift_ms=0):
-        """The panel's heartbeat (every 0.5 s from Steam's interface)."""
-        _diag["beat"] = time.time()
-        _diag["beat_seq"] = seq
-        if drift_ms and drift_ms > 400:
-            diag(f"frontend: heartbeat {seq} came {drift_ms:.0f} ms late (Steam's interface was busy)")
-        return True
-
-    async def diag_event(self, text):
-        diag(f"frontend: {text}")
-        return True
-
-    async def diag_report(self):
-        path = await asyncio.to_thread(write_report, time.time() - 900, "saved by hand")
-        return path
-
-    async def diag_info(self):
-        return {"dir": DIAG_DIR, "last_report": _diag["last_report"]}
-
     # ------------------------------------------------------------------ lifecycle
     async def _main(self):
         Plugin.lock = asyncio.Lock()
-        diag("DeckGlass started (diagnostic build)")
-        _sampler.start()
         slangfx_preset.FALLBACK_ROOTS[:] = [BUNDLED_SLANG]
         try:
             os.makedirs(CUSTOM_DIR, exist_ok=True)
@@ -1779,25 +1493,3 @@ class Plugin:
         for p in Path(SHADERS_DIR).glob(f"{FX_PREFIX}*.fx"):
             p.unlink(missing_ok=True)
         shutil.rmtree(os.path.join(TEXTURES_DIR, LUT_ROOT), ignore_errors=True)
-
-
-# diagnostics: every action of the panel, with its arguments (shortened) and duration
-def _diag_wrap(name):
-    orig = getattr(Plugin, name)
-
-    async def wrapper(self, *args, **kwargs):
-        shown = ", ".join([repr(a)[:80] for a in args] + [f"{k}={repr(v)[:80]}" for k, v in kwargs.items()])
-        t0 = time.monotonic()
-        diag(f"backend: {name}({shown}) start")
-        try:
-            return await orig(self, *args, **kwargs)
-        finally:
-            diag(f"backend: {name} done in {(time.monotonic() - t0) * 1000:.0f} ms")
-    wrapper.__name__ = name
-    setattr(Plugin, name, wrapper)
-
-
-for _n in ("update_settings", "set_param", "set_params", "reset_params", "load_state", "save_state", "delete_state",
-           "set_in_game", "set_profile", "remove_all_profiles", "reapply", "get_library", "get_params"):
-    if hasattr(Plugin, _n):
-        _diag_wrap(_n)

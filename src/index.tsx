@@ -19,39 +19,6 @@ import { callable, definePlugin } from "@decky/api";
 import { useEffect, useState } from "react";
 import { MdMonitor } from "react-icons/md";
 
-// ------------------------------------------------------------------ diagnostics (test build)
-// Every action, dialog and call is written to ~/DeckGlass/Diagnose/diagnose.log, and a heartbeat
-// goes to the backend every 0.5 s: if it stops, Steam's interface is blocked. Nothing here
-// changes how DeckGlass works.
-const diagEvent = callable<[string], boolean>("diag_event");
-const diagBeat = callable<[number, number], boolean>("diag_beat");
-const diagReport = callable<[], string>("diag_report");
-const diagInfo = callable<[], { dir: string; last_report: string }>("diag_info");
-const ev = (text: string) => {
-  diagEvent(text).catch(() => {});
-};
-function traced<A extends unknown[], R>(name: string, fn: (...a: A) => Promise<R>): (...a: A) => Promise<R> {
-  return async (...a: A) => {
-    const t0 = performance.now();
-    ev(`call ${name}(${JSON.stringify(a).slice(1, -1).slice(0, 160)})`);
-    try {
-      return await fn(...a);
-    } finally {
-      ev(`answer ${name} after ${Math.round(performance.now() - t0)} ms`);
-    }
-  };
-}
-const openDialog = (name: string, el: JSX.Element) => {
-  ev(`open dialog: ${name}`);
-  showModal(el);
-};
-function useDiag(name: string) {
-  useEffect(() => {
-    ev(`${name} shown`);
-    return () => ev(`${name} closed`);
-  }, []);
-}
-
 // ------------------------------------------------------------------ types & backend
 
 type Preset = { key: string; label: string };
@@ -94,18 +61,18 @@ type Settings = {
 };
 type ApplyResult = { ok: boolean; error?: string; warning?: string | null; params: Param[] };
 
-const getLibrary = traced("get_library", callable<[], Folder>("get_library"));
+const getLibrary = callable<[], Folder>("get_library");
 const getSystems = callable<[], System[]>("get_systems");
 const getSettings = callable<[], Settings>("get_settings");
-const getParams = traced("get_params", callable<[], Param[]>("get_params"));
-const updateSettings = traced("update_settings", callable<[Partial<Settings>], ApplyResult>("update_settings"));
-const resetParams = traced("reset_params", callable<[string], ApplyResult>("reset_params"));
-const reapply = traced("reapply", callable<[], ApplyResult>("reapply"));
-const setInGame = traced("set_in_game", callable<[boolean, string | null, string | null], ApplyResult>("set_in_game"));
-const setProfile = traced("set_profile", callable<[boolean], ApplyResult>("set_profile"));
-const removeAllProfiles = traced("remove_all_profiles", callable<[], ApplyResult>("remove_all_profiles"));
+const getParams = callable<[], Param[]>("get_params");
+const updateSettings = callable<[Partial<Settings>], ApplyResult>("update_settings");
+const resetParams = callable<[string], ApplyResult>("reset_params");
+const reapply = callable<[], ApplyResult>("reapply");
+const setInGame = callable<[boolean, string | null, string | null], ApplyResult>("set_in_game");
+const setProfile = callable<[boolean], ApplyResult>("set_profile");
+const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
 const getCustomDir = callable<[], string>("get_custom_dir");
-const setParams = traced("set_params", callable<[string, Record<string, number>], ApplyResult>("set_params"));
+const setParams = callable<[string, Record<string, number>], ApplyResult>("set_params");
 
 /** Whether a shader is on screen (gamescope recompiles it on every change). */
 const effectLive = (s: Settings | null) =>
@@ -118,9 +85,9 @@ async function withNotice<T>(_live: boolean, _preset: string | null, fn: () => P
 }
 type SaveState = { name: string; preset: string | null };
 const getStates = callable<[], SaveState[]>("get_states");
-const saveState = traced("save_state", callable<[string], ApplyResult>("save_state"));
-const loadState = traced("load_state", callable<[string], ApplyResult>("load_state"));
-const deleteState = traced("delete_state", callable<[string], ApplyResult>("delete_state"));
+const saveState = callable<[string], ApplyResult>("save_state");
+const loadState = callable<[string], ApplyResult>("load_state");
+const deleteState = callable<[string], ApplyResult>("delete_state");
 const getStatesDir = callable<[], string>("get_states_dir");
 
 // The side panel listens here so dialogs can tell it to refresh.
@@ -187,7 +154,6 @@ function Browser({
   live: boolean;
   closeModal?: () => void;
 }) {
-  useDiag("dialog Choose Preset");
   const [path, setPath] = useState<string[]>(() => pathOf(root, current));
   const [customDir, setCustomDir] = useState<string>("~/DeckGlass/Custom_Shaders");
   useEffect(() => {
@@ -196,7 +162,6 @@ function Browser({
   const folder = folderAt(root, path);
 
   const choose = async (key: string) => {
-    ev(`choose preset ${key}`);
     closeModal?.();
     await withNotice(live, key, () => updateSettings({ preset: key, enabled: true }));
     notifyChanged();
@@ -213,7 +178,7 @@ function Browser({
           </DialogButton>
         )}
         {folder.folders.map((f) => (
-          <DialogButton key={"d" + f.name} style={rowStyle} onClick={() => { ev(`open folder ${[...path, f.name].join("/")}`); setPath([...path, f.name]); }}>
+          <DialogButton key={"d" + f.name} style={rowStyle} onClick={() => setPath([...path, f.name])}>
             📁  {f.name}
           </DialogButton>
         ))}
@@ -263,9 +228,7 @@ function SystemPicker({
   preset: string | null;
   closeModal?: () => void;
 }) {
-  useDiag("dialog Choose System");
   const choose = async (id: string) => {
-    ev(`choose system ${id}`);
     closeModal?.();
     await withNotice(live, preset, () => updateSettings({ scale_mode: "system", system: id }));
     notifyChanged();
@@ -317,7 +280,6 @@ function SaveDialog({
   existing: string[];
   closeModal?: () => void;
 }) {
-  useDiag("dialog Save State");
   const [name, setName] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const trimmed = name.trim();
@@ -365,7 +327,6 @@ function ParamDialog({
   live: boolean;
   closeModal?: () => void;
 }) {
-  useDiag("dialog Parameters");
   const [params, setParamsState] = useState<Param[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // changes are collected and applied together: every apply makes gamescope recompile
@@ -382,7 +343,6 @@ function ParamDialog({
   };
 
   const onChange = (p: Param, v: number) => {
-    ev(`slider ${p.name} ${v}`);
     setParamsState((ps) => (ps ?? []).map((x) => (x.name === p.name ? { ...x, value: v } : x)));
     setPending((pd) => ({ ...pd, [p.name]: v }));
   };
@@ -492,11 +452,6 @@ function Content() {
   };
 
   useEffect(() => {
-    ev("panel shown");
-    return () => ev("panel closed");
-  }, []);
-
-  useEffect(() => {
     (async () => {
       const [l, s] = await Promise.all([getLibrary(), getSystems()]);
       setLibrary(l);
@@ -531,7 +486,6 @@ function Content() {
   }, []);
 
   const change = async (c: Partial<Settings>) => {
-    ev(`change ${JSON.stringify(c)}`);
     const next = settings ? { ...settings, ...c } : null;
     setSettings(next);
     // only "Only in games" and OLED defringe change nothing on a running shader's code path
@@ -624,7 +578,6 @@ function Content() {
               }
               checked={settings.profile_active}
               onChange={async (v) => {
-                ev(`toggle Per-game settings -> ${v}`);
                 await run(() => withNotice(effectLive(settings), settings.preset, () => setProfile(v)));
                 await refresh();
               }}
@@ -636,7 +589,7 @@ function Content() {
               <ButtonItem
                 layout="below"
                 onClick={() =>
-                  openDialog("Remove all game profiles",
+                  showModal(
                     <ConfirmModal
                       strTitle="Remove all game profiles?"
                       strDescription={`${settings.profile_count} ${settings.profile_count === 1 ? "game has its" : "games have their"} own settings. After removing them, every game uses the global settings.`}
@@ -667,12 +620,11 @@ function Content() {
           <ButtonItem
             layout="below"
             onClick={async () => {
-              ev("click Choose Preset");
               // re-scan so presets copied into the Custom folder show up right away
               const fresh = await getLibrary().catch(() => library);
               setLibrary(fresh);
               // choosing a preset turns the shader on, so it is on screen in a game or globally
-              openDialog("Choose Preset",
+              showModal(
                 <Browser root={fresh} current={settings.preset} live={!!settings.app_id || !settings.only_in_game} />
               );
             }}
@@ -686,7 +638,7 @@ function Content() {
             disabled={!settings.preset}
             onClick={() =>
               settings.preset &&
-              openDialog("Parameters", <ParamDialog preset={settings.preset} title={label} live={effectLive(settings)} />)
+              showModal(<ParamDialog preset={settings.preset} title={label} live={effectLive(settings)} />)
             }
           >
             Parameters …
@@ -704,7 +656,6 @@ function Content() {
             selectedOption={settings.state}
             disabled={!states.length}
             onChange={async (o) => {
-              ev(`choose save state ${o.data}`);
               const target = states.find((s) => s.name === o.data)?.preset ?? null;
               await run(() =>
                 withNotice(!!settings.app_id || !settings.only_in_game, target, () => loadState(o.data))
@@ -718,7 +669,7 @@ function Content() {
             layout="below"
             disabled={!settings.preset}
             onClick={() =>
-              openDialog("Save State",
+              showModal(
                 <SaveDialog
                   initial={settings.state ?? suggestName(settings, label, systems)}
                   existing={states.map((s) => s.name)}
@@ -735,7 +686,7 @@ function Content() {
               layout="below"
               onClick={() => {
                 const name = settings.state!;
-                openDialog("Delete save state",
+                showModal(
                   <ConfirmModal
                     strTitle="Delete save state"
                     strDescription={`Delete "${name}"? The current settings stay as they are.`}
@@ -781,7 +732,7 @@ function Content() {
             onChange={(o) => {
               if (o.data === "system") {
                 // go straight to the list of systems
-                openDialog("Choose System", <SystemPicker systems={systems} current={settings.system} live={effectLive(settings)} preset={settings.preset} />);
+                showModal(<SystemPicker systems={systems} current={settings.system} live={effectLive(settings)} preset={settings.preset} />);
               } else {
                 change({ scale_mode: o.data });
               }
@@ -792,7 +743,7 @@ function Content() {
           <PanelSectionRow>
             <ButtonItem
               layout="below"
-              onClick={() => openDialog("Choose System", <SystemPicker systems={systems} current={settings.system} live={effectLive(settings)} preset={settings.preset} />)}
+              onClick={() => showModal(<SystemPicker systems={systems} current={settings.system} live={effectLive(settings)} preset={settings.preset} />)}
             >
               {(() => {
                 const s = systems.find((x) => x.id === settings.system);
@@ -833,10 +784,7 @@ function Content() {
               value={px ?? settings.pixel_size}
               showValue
               editableValue
-              onChange={(v) => {
-                ev(`slider Pixel size ${v}`);
-                setPx(v);
-              }}
+              onChange={(v) => setPx(v)}
             />
           </PanelSectionRow>
           {px !== null && Math.abs(px - settings.pixel_size) > 1e-6 && (
@@ -856,44 +804,7 @@ function Content() {
           </>
         )}
       </PanelSection>
-      <DiagSection />
     </>
-  );
-}
-
-function DiagSection() {
-  const [info, setInfo] = useState<{ dir: string; last_report: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    diagInfo().then(setInfo).catch(() => {});
-  }, []);
-  const home = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
-  return (
-    <PanelSection title="Diagnostics (test build)">
-      <PanelSectionRow>
-        <div style={{ fontSize: "12px", opacity: 0.8, wordBreak: "break-word" }}>
-          After a freeze a report is saved by itself in {info ? home(info.dir) : "~/DeckGlass/Diagnose"}.
-          {info?.last_report ? ` Last report: ${home(info.last_report).split("/").pop()}` : ""}
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          disabled={saving}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              const path = await diagReport();
-              setInfo((i) => (i ? { ...i, last_report: path } : { dir: "", last_report: path }));
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          {saving ? "Saving report …" : "Save report now"}
-        </ButtonItem>
-      </PanelSectionRow>
-    </PanelSection>
   );
 }
 
@@ -907,27 +818,14 @@ export default definePlugin(() => {
   };
   report();
   const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
-    ev("Steam: a game started or ended");
     setTimeout(report, 500);
   });
-  // heartbeat: tells the backend every 0.5 s that Steam's interface still runs (and how late)
-  let seq = 0;
-  let last = performance.now();
-  const beat = setInterval(() => {
-    const now = performance.now();
-    const late = now - last - 500;
-    last = now;
-    diagBeat(++seq, Math.max(0, Math.round(late))).catch(() => {});
-  }, 500);
-  ev("frontend loaded");
   return {
     name: "DeckGlass",
     titleView: <div className={staticClasses.Title}>DeckGlass</div>,
     content: <Content />,
     icon: <MdMonitor />,
     onDismount() {
-      clearInterval(beat);
-      ev("frontend unloaded");
       reg?.unregister?.();
     },
   };
