@@ -675,7 +675,9 @@ def _xprop_set(value):
 # process of its own and keeps running meanwhile: when the frontend (it runs inside Steam's interface)
 # has been silent for FREEZE_SILENT_S and steamwebhelper uses FREEZE_CPU_CORES or more, it ends the
 # browser itself, so Steam rebuilds its interface right away.
-FREEZE_SILENT_S = 8.0      # frontend heartbeat missing this long
+FREEZE_PROBE_AFTER_S = 3.0  # frontend heartbeat missing this long: ask Steam's interface directly
+FREEZE_PROBE_TIMEOUT_S = 3.0  # Steam's interface does not answer this long: it is hung, restart it
+FREEZE_SILENT_S = 8.0      # without the debugger connection: frontend silent this long and ...
 # steamwebhelper CPU (cores, mean of the last FREEZE_CPU_SAMPLES seconds). Not only the Steam Deck runs
 # SteamOS: 2.5 cores on the Deck (8 threads, about 4.5 used in a freeze) and larger machines, 40 % of
 # the threads on smaller ones (4 threads: 1.6), never below 1.5.
@@ -712,6 +714,125 @@ def _webhelper_ticks():
     return out
 
 
+CEF_PORT = 8080  # Steam's local debugger connection (Decky uses it too)
+
+
+def _cef_shared_context():
+    """WebSocket address of Steam's SharedJSContext (where Steam's interface and Decky run), or None."""
+    import http.client
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", CEF_PORT, timeout=2.0)
+        conn.request("GET", "/json")
+        data = _json.loads(conn.getresponse().read())
+        conn.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    for t in data if isinstance(data, list) else []:
+        if t.get("title") == "SharedJSContext" and t.get("webSocketDebuggerUrl"):
+            return t["webSocketDebuggerUrl"]
+    return None
+
+
+def _ws_recv_exact(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("closed")
+        buf += chunk
+    return buf
+
+
+def _cef_probe(timeout):
+    """Asks Steam's interface to evaluate 1+1. True: it answered. False: no answer within timeout (hung).
+    None: the debugger connection is not available (then the CPU rule decides)."""
+    from urllib.parse import urlparse
+    import base64
+    url = _cef_shared_context()
+    if not url:
+        return None
+    u = urlparse(url)
+    port = u.port or CEF_PORT
+    try:
+        sock = socket.create_connection((u.hostname or "127.0.0.1", port), timeout=2.0)
+    except OSError:
+        return None
+    try:
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall((f"GET {u.path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+                      f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = sock.recv(1024)
+            if not chunk:
+                return None
+            head += chunk
+            if len(head) > 16384:
+                return None
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            return None
+        rest = head.split(b"\r\n\r\n", 1)[1]
+        msg = _json.dumps({"id": 1, "method": "Runtime.evaluate",
+                           "params": {"expression": "1+1", "returnByValue": True}}).encode()
+        mask = os.urandom(4)
+        frame = bytearray([0x81])
+        n = len(msg)
+        if n < 126:
+            frame.append(0x80 | n)
+        else:
+            frame.append(0x80 | 126)
+            frame += struct.pack(">H", n)
+        frame += mask + bytes(b ^ mask[i % 4] for i, b in enumerate(msg))
+        sock.sendall(bytes(frame))
+    except OSError:
+        return None  # the connection itself failed: not a sign of a hung interface
+    deadline = time.monotonic() + timeout
+    pending = rest
+    try:
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            sock.settimeout(left)
+
+            def take(k):
+                nonlocal pending
+                if len(pending) >= k:
+                    out, pending = pending[:k], pending[k:]
+                    return out
+                out = pending + _ws_recv_exact(sock, k - len(pending))
+                pending = b""
+                return out
+
+            b0, b1 = take(2)
+            n = b1 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", take(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", take(8))[0]
+            if b1 & 0x80:
+                take(4)  # servers do not mask, but be safe
+            payload = take(n)
+            if b0 & 0x0F == 0x8:
+                return None  # closed by Steam
+            if b0 & 0x0F != 0x1:
+                continue
+            try:
+                if _json.loads(payload).get("id") == 1:
+                    return True
+            except ValueError:
+                continue
+    except socket.timeout:
+        return False
+    except (OSError, ConnectionError, ValueError):
+        return None
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
 class _FreezeWatch:
     def __init__(self):
         self.last_beat = None    # monotonic time of the last frontend heartbeat
@@ -720,16 +841,22 @@ class _FreezeWatch:
         self.samples = []
         self.prev = None         # (monotonic, boottime, ticks)
         self.reported = False
+        self.alive_checked = 0.0  # monotonic time Steam last answered a probe during this silence
+        self.restarted = False    # set on a restart, reported to the next frontend (it returns to the game)
         self.hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
     def beat(self):
         now = time.monotonic()
+        if now - self.last_action < 3.0:
+            return  # a late heartbeat of the frontend that was just ended: not the rebuilt interface
         if not self.armed:
             logger.info("freeze watch: frontend heartbeat " + ("back" if self.last_beat else "received")
-                        + f", watching ({_THREADS} CPU threads, threshold {FREEZE_CPU_CORES:.1f} cores)")
+                        + f", watching (asks Steam directly after {FREEZE_PROBE_AFTER_S:.0f} s of silence; "
+                        f"without that connection: {_THREADS} CPU threads, threshold {FREEZE_CPU_CORES:.1f} cores)")
         if self.reported and self.last_beat is not None:
             logger.info(f"freeze watch: frontend answered again after {now - self.last_beat:.1f} s")
         self.reported = False
+        self.alive_checked = 0.0
         self.last_beat = now
         self.armed = True
 
@@ -757,20 +884,37 @@ class _FreezeWatch:
             return None
         silent = mono - self.last_beat
         cores = sum(self.samples) / len(self.samples) if len(self.samples) >= 3 else 0.0
-        if silent >= FREEZE_SILENT_S / 2 and not self.reported:
+        if silent < FREEZE_PROBE_AFTER_S or not ticks:
+            return None
+        if not self.reported:
             self.reported = True
-            logger.info(f"freeze watch: frontend silent for {silent:.1f} s, steamwebhelper {cores:.1f} cores")
-        if silent < FREEZE_SILENT_S or cores < FREEZE_CPU_CORES:
+            logger.info(f"freeze watch: frontend silent for {silent:.1f} s, steamwebhelper {cores:.1f} cores, "
+                        "asking Steam's interface")
+        if mono - self.alive_checked < 5.0:
+            return None  # Steam answered a moment ago: ask again in a few seconds, not every second
+        answer = _cef_probe(FREEZE_PROBE_TIMEOUT_S)
+        if answer is True:
+            if not self.alive_checked:
+                logger.info("freeze watch: Steam's interface answers, only DeckGlass' frontend is silent: no restart")
+            self.alive_checked = time.monotonic()
             return None
-        if not ticks:
-            return None
+        if answer is False:
+            why = f"no answer for {FREEZE_PROBE_TIMEOUT_S:.0f} s (frontend silent {silent:.1f} s, steamwebhelper {cores:.1f} cores)"
+        else:
+            # debugger connection not available: the earlier rule (silence and CPU) decides
+            if silent < FREEZE_SILENT_S or cores < FREEZE_CPU_CORES:
+                return None
+            why = f"frontend silent {silent:.1f} s, steamwebhelper {cores:.1f} cores (no debugger connection)"
         # no fixed cooldown (freezes can come right after each other): a restart is only possible again
         # after the rebuilt interface has sent a heartbeat (armed), which proves it is alive; that alone
         # rules out a restart loop
-        self.last_action = mono
+        ticks = _webhelper_ticks()
+        if not ticks:
+            return None
+        self.last_action = time.monotonic()
         self.armed = False  # again only after the rebuilt interface sends a heartbeat
-        logger.warning(f"freeze watch: Steam's interface is hung (frontend silent {silent:.1f} s, "
-                       f"steamwebhelper {cores:.1f} cores): restarting it ({len(ticks)} processes)")
+        self.restarted = True
+        logger.warning(f"freeze watch: Steam's interface is hung, {why}: restarting it ({len(ticks)} processes)")
         return list(ticks)
 
 
@@ -1357,8 +1501,16 @@ class Plugin:
                             f"({'restarted by Steam' if left and not set(left) & set(pids) else 'none yet' if not left else 'old ones still there'})")
 
     async def heartbeat(self):
-        """The frontend reports once a second that Steam's interface is responsive."""
+        """The frontend reports once a second that Steam's interface is responsive. restarted: the
+        freeze watch has just restarted Steam's interface (the frontend then returns to the game)."""
         _freeze.beat()
+        if not _freeze.armed:
+            return {"restarted": False}
+        restarted, _freeze.restarted = _freeze.restarted, False
+        return {"restarted": restarted}
+
+    async def freeze_note(self, text):
+        logger.info(f"freeze watch: {text}")
 
     @staticmethod
     async def _tell_loop():

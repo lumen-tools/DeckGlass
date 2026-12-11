@@ -74,7 +74,41 @@ const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
 const getCustomDir = callable<[], string>("get_custom_dir");
 const setParams = callable<[string, Record<string, number>], ApplyResult>("set_params");
 const setPaused = callable<[boolean, boolean?], ApplyResult & { removed?: boolean }>("set_paused");
-const heartbeat = callable<[], void>("heartbeat");
+const heartbeat = callable<[], { restarted?: boolean } | null>("heartbeat");
+const freezeNote = callable<[string], void>("freeze_note");
+
+const RETURN_TO_GAME_MS = 2000; // after a freeze restart: let Steam's interface settle, then back to the game
+
+/** After the freeze watch restarted Steam's interface, Steam shows its home screen; this brings the
+ *  running game back to the front (Steam's own "return to the running game"). */
+function returnToGame() {
+  setTimeout(() => {
+    try {
+      const store: any = Router as any;
+      const app = store?.MainRunningApp;
+      if (!app) {
+        freezeNote("no game running, staying on Steam's home screen").catch(() => {});
+        return;
+      }
+      if (typeof store.BCanNavigateToRunningApp === "function" && !store.BCanNavigateToRunningApp()) {
+        freezeNote("Steam cannot return to the game right now").catch(() => {});
+        return;
+      }
+      store.NavigateToRunningApp(false);
+      freezeNote(`returned to the game (${app.display_name ?? app.appid})`).catch(() => {});
+    } catch (e) {
+      freezeNote(`returning to the game failed: ${e}`).catch(() => {});
+    }
+  }, RETURN_TO_GAME_MS);
+}
+
+function sendHeartbeat() {
+  heartbeat()
+    .then((r) => {
+      if (r?.restarted) returnToGame();
+    })
+    .catch(() => {});
+}
 
 /** Whether a shader is on screen (gamescope recompiles it on every change). */
 const effectLive = (s: Settings | null) =>
@@ -988,8 +1022,8 @@ export default definePlugin(() => {
   setPaused(false).catch(() => {});
   const stopPause = startPauseWatcher();
   // tells the backend once a second that Steam's interface is responsive (freeze watch)
-  heartbeat().catch(() => {});
-  const beat = setInterval(() => heartbeat().catch(() => {}), 1000);
+  sendHeartbeat();
+  const beat = setInterval(sendHeartbeat, 1000);
   const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
     setTimeout(report, 500);
   });
