@@ -887,8 +887,15 @@ export default definePlugin(() => {
   };
   report();
   loadCache().catch(() => {});
-  const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
-    setTimeout(report, 500);
+  const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.((u: any) => {
+    if (u && u.bRunning === false) {
+      // The game has ended: take the shader off gamescope at once, before Steam brings its own
+      // interface back, instead of half a second later; the rest (panel data) follows when it is calm.
+      setInGame(false, null, null).catch(() => {});
+      setTimeout(report, 2000);
+    } else {
+      setTimeout(report, 500);
+    }
   });
   return {
     name: "DeckGlass",
