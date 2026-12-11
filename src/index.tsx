@@ -74,6 +74,7 @@ const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
 const getCustomDir = callable<[], string>("get_custom_dir");
 const setParams = callable<[string, Record<string, number>], ApplyResult>("set_params");
 const setPaused = callable<[boolean, boolean?], ApplyResult & { removed?: boolean }>("set_paused");
+const heartbeat = callable<[], void>("heartbeat");
 
 /** Whether a shader is on screen (gamescope recompiles it on every change). */
 const effectLive = (s: Settings | null) =>
@@ -982,6 +983,9 @@ export default definePlugin(() => {
   };
   report();
   const stopPause = startPauseWatcher();
+  // tells the backend once a second that Steam's interface is responsive (freeze watch)
+  heartbeat().catch(() => {});
+  const beat = setInterval(() => heartbeat().catch(() => {}), 1000);
   const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
     setTimeout(report, 500);
   });
@@ -992,6 +996,7 @@ export default definePlugin(() => {
     icon: <MdMonitor />,
     onDismount() {
       stopPause();
+      clearInterval(beat);
       reg?.unregister?.();
     },
   };

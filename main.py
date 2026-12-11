@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -667,6 +668,113 @@ def _xprop_set(value):
     return True
 
 
+# ---------------------------------------------------------------------- Steam interface freeze
+# Steam's interface sometimes hangs for a minute or longer when the Quick Access menu opens (focus code
+# in a loop, steamwebhelper on several CPU cores); Steam ends it itself only after a long wait by
+# killing its browser ("killing unresponsive browser"), the game keeps running. DeckGlass' backend is a
+# process of its own and keeps running meanwhile: when the frontend (it runs inside Steam's interface)
+# has been silent for FREEZE_SILENT_S and steamwebhelper uses FREEZE_CPU_CORES or more, it ends the
+# browser itself, so Steam rebuilds its interface right away.
+FREEZE_SILENT_S = 8.0      # frontend heartbeat missing this long
+# steamwebhelper CPU (cores, mean of the last FREEZE_CPU_SAMPLES seconds). Not only the Steam Deck runs
+# SteamOS: 2.5 cores on the Deck (8 threads, about 4.5 used in a freeze) and larger machines, 40 % of
+# the threads on smaller ones (4 threads: 1.6), never below 1.5.
+try:
+    _THREADS = len(os.sched_getaffinity(0))
+except (AttributeError, OSError):
+    _THREADS = os.cpu_count() or 8
+FREEZE_CPU_CORES = max(1.5, min(2.5, 0.4 * _THREADS))
+FREEZE_CPU_SAMPLES = 5
+FREEZE_COOLDOWN_S = 60.0   # at most one restart per minute
+WEBHELPER = "steamwebhelper"
+
+
+def _webhelper_ticks():
+    """CPU time (clock ticks) of every steamwebhelper process: {pid: ticks}."""
+    out = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return out
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/comm") as f:
+                if f.read().strip() != WEBHELPER:
+                    continue
+            with open(f"/proc/{name}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            if fields[0] in ("Z", "X"):
+                continue  # already ended, only not yet collected
+            out[int(name)] = int(fields[11]) + int(fields[12])  # utime + stime
+        except (OSError, IndexError, ValueError):
+            continue
+    return out
+
+
+class _FreezeWatch:
+    def __init__(self):
+        self.last_beat = None    # monotonic time of the last frontend heartbeat
+        self.armed = False       # a heartbeat came since start / since the last restart
+        self.last_action = -1e9
+        self.samples = []
+        self.prev = None         # (monotonic, boottime, ticks)
+        self.reported = False
+        self.hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+
+    def beat(self):
+        now = time.monotonic()
+        if not self.armed:
+            logger.info("freeze watch: frontend heartbeat " + ("back" if self.last_beat else "received")
+                        + f", watching ({_THREADS} CPU threads, threshold {FREEZE_CPU_CORES:.1f} cores)")
+        if self.reported and self.last_beat is not None:
+            logger.info(f"freeze watch: frontend answered again after {now - self.last_beat:.1f} s")
+        self.reported = False
+        self.last_beat = now
+        self.armed = True
+
+    def tick(self):
+        """Called once a second (in a thread). Returns the pids to kill, or None."""
+        mono, boot = time.monotonic(), time.clock_gettime(time.CLOCK_BOOTTIME)
+        ticks = _webhelper_ticks()
+        prev, self.prev = self.prev, (mono, boot, ticks)
+        if prev is None:
+            return None
+        dt = mono - prev[0]
+        if (boot - prev[1]) - dt > 2.0:
+            # the Deck was asleep: the silence is not a freeze
+            logger.info("freeze watch: resumed from sleep")
+            self.samples.clear()
+            if self.last_beat is not None:
+                self.last_beat = mono
+            return None
+        if dt <= 0:
+            return None
+        used = sum(t - prev[2][pid] for pid, t in ticks.items() if pid in prev[2] and t >= prev[2][pid])
+        self.samples.append(used / self.hz / dt)
+        del self.samples[:-FREEZE_CPU_SAMPLES]
+        if not self.armed or self.last_beat is None:
+            return None
+        silent = mono - self.last_beat
+        cores = sum(self.samples) / len(self.samples) if len(self.samples) >= 3 else 0.0
+        if silent >= FREEZE_SILENT_S / 2 and not self.reported:
+            self.reported = True
+            logger.info(f"freeze watch: frontend silent for {silent:.1f} s, steamwebhelper {cores:.1f} cores")
+        if silent < FREEZE_SILENT_S or cores < FREEZE_CPU_CORES:
+            return None
+        if mono - self.last_action < FREEZE_COOLDOWN_S or not ticks:
+            return None
+        self.last_action = mono
+        self.armed = False  # again only after the rebuilt interface sends a heartbeat
+        logger.warning(f"freeze watch: Steam's interface is hung (frontend silent {silent:.1f} s, "
+                       f"steamwebhelper {cores:.1f} cores): restarting it ({len(ticks)} processes)")
+        return list(ticks)
+
+
+_freeze = _FreezeWatch()
+
+
 # Folders that only hold shader sources, old variants or need HDR output.
 HIDDEN_DIRS = {"shaders", "shader", "old", "hooks", "resources", "include", "includes", "hdr", "bezel", "test",
                "__macosx"}
@@ -1227,6 +1335,30 @@ class Plugin:
             logger.exception("shared status")
 
     @staticmethod
+    async def _freeze_loop():
+        while True:
+            await asyncio.sleep(1)
+            try:
+                pids = await asyncio.to_thread(_freeze.tick)
+            except Exception:
+                logger.exception("freeze watch")
+                continue
+            if pids:
+                for pid in pids:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                await asyncio.sleep(3)
+                left = await asyncio.to_thread(_webhelper_ticks)
+                logger.info(f"freeze watch: steamwebhelper processes now: {len(left)} "
+                            f"({'restarted by Steam' if left and not set(left) & set(pids) else 'none yet' if not left else 'old ones still there'})")
+
+    async def heartbeat(self):
+        """The frontend reports once a second that Steam's interface is responsive."""
+        _freeze.beat()
+
+    @staticmethod
     async def _tell_loop():
         while True:
             await asyncio.sleep(10)
@@ -1585,6 +1717,7 @@ class Plugin:
         async with Plugin.lock:
             await Plugin._apply()
         Plugin.tell_task = asyncio.get_running_loop().create_task(Plugin._tell_loop())
+        Plugin.freeze_task = asyncio.get_running_loop().create_task(Plugin._freeze_loop())
         Plugin.loop = asyncio.get_running_loop()
         Plugin.focus_stop = False
         threading.Thread(target=Plugin._focus_watch, name="deckglass-focus", daemon=True).start()
@@ -1595,7 +1728,8 @@ class Plugin:
         Plugin.focus_stop = True
         if Plugin.focus_proc and Plugin.focus_proc.poll() is None:
             Plugin.focus_proc.kill()
-        for t in (Plugin.switch_task, Plugin.guard_task, getattr(Plugin, "tell_task", None)):
+        for t in (Plugin.switch_task, Plugin.guard_task, getattr(Plugin, "tell_task", None),
+                  getattr(Plugin, "freeze_task", None)):
             if t and not t.done():
                 t.cancel()
         _repainter.set(False)

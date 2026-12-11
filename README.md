@@ -46,6 +46,7 @@ Presets are picked in a file browser, like in RetroArch, with six top folders �
 
 - **Enable shader / Also on Steam's interface (experimental, off by default):** shades the Steam menus too; this can freeze Steam's interface for a few minutes. If it is on, the shader starts disabled after a restart.
 - **Pause:** while Steam's interface is on screen (Steam button, "…" button, library over a running game, DeckGlass' dialogs) the shader is switched off and comes back about a second after you return to the game. With "Also on Steam's interface" on there is no pause.
+- **Freeze watch:** if Steam's interface hangs (DeckGlass' frontend silent for 8 s while steamwebhelper keeps several CPU cores busy), DeckGlass restarts Steam's interface instead of waiting for Steam to do it; the game keeps running. Logged as "freeze watch".
 - **Per-game settings:** while a game is running, this switch stores all settings for that game only. When the game quits, the global settings apply again.
 - **Parameters:** a separate dialog with all sliders of the preset; changes are applied when you press Apply or close it. Changes stay as long as you keep the shader – also across restarts – and reset when you choose another shader or save state.
 - **Save states:** store the shader, source resolution and all parameters under a name (e.g. `retro-crisis-ps2-dirty-1.5x`), load them from a dropdown, replace or delete them. Per-game settings remember the loaded save state. Each save state is a file in `~/DeckGlass/Save_States` – copy it to back it up or to use it on another Deck.
