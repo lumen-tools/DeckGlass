@@ -685,7 +685,6 @@ except (AttributeError, OSError):
     _THREADS = os.cpu_count() or 8
 FREEZE_CPU_CORES = max(1.5, min(2.5, 0.4 * _THREADS))
 FREEZE_CPU_SAMPLES = 5
-FREEZE_COOLDOWN_S = 60.0   # at most one restart per minute
 WEBHELPER = "steamwebhelper"
 
 
@@ -763,8 +762,11 @@ class _FreezeWatch:
             logger.info(f"freeze watch: frontend silent for {silent:.1f} s, steamwebhelper {cores:.1f} cores")
         if silent < FREEZE_SILENT_S or cores < FREEZE_CPU_CORES:
             return None
-        if mono - self.last_action < FREEZE_COOLDOWN_S or not ticks:
+        if not ticks:
             return None
+        # no fixed cooldown (freezes can come right after each other): a restart is only possible again
+        # after the rebuilt interface has sent a heartbeat (armed), which proves it is alive; that alone
+        # rules out a restart loop
         self.last_action = mono
         self.armed = False  # again only after the rebuilt interface sends a heartbeat
         logger.warning(f"freeze watch: Steam's interface is hung (frontend silent {silent:.1f} s, "
