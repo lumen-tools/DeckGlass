@@ -67,6 +67,7 @@ const getSettings = callable<[], Settings>("get_settings");
 const getParams = callable<[], Param[]>("get_params");
 const updateSettings = callable<[Partial<Settings>], ApplyResult>("update_settings");
 const resetParams = callable<[string], ApplyResult>("reset_params");
+const reapply = callable<[], ApplyResult>("reapply");
 const setInGame = callable<[boolean, string | null, string | null], ApplyResult>("set_in_game");
 const setProfile = callable<[boolean], ApplyResult>("set_profile");
 const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
@@ -464,8 +465,7 @@ function Content() {
         .then((d) => setStatesDir(d.replace(/^\/home\/[^/]+/, "~")))
         .catch(() => {});
       await refresh();
-      // no reapply here: the shader is paused while the menu is open and is applied again when the menu
-      // closes (set_paused(false) → _apply), so opening the panel does not touch gamescope
+      await run(() => reapply());
     })();
     const l = () => {
       refresh();
