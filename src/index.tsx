@@ -6,6 +6,7 @@ import {
   DropdownOption,
   Focusable,
   ModalRoot,
+  Navigation,
   PanelSection,
   PanelSectionRow,
   Router,
@@ -67,7 +68,6 @@ const getSettings = callable<[], Settings>("get_settings");
 const getParams = callable<[], Param[]>("get_params");
 const updateSettings = callable<[Partial<Settings>], ApplyResult>("update_settings");
 const resetParams = callable<[string], ApplyResult>("reset_params");
-const reapply = callable<[], ApplyResult>("reapply");
 const setInGame = callable<[boolean, string | null, string | null], ApplyResult>("set_in_game");
 const setProfile = callable<[boolean], ApplyResult>("set_profile");
 const removeAllProfiles = callable<[], ApplyResult>("remove_all_profiles");
@@ -422,15 +422,73 @@ function ParamDialog({
 
 // ------------------------------------------------------------------ side panel
 
+// Last known panel data. The panel renders from it at once when it opens, so it never shows a
+// placeholder without anything to focus: Steam returns the controller focus to the panel right
+// after a dropdown menu closes, and a panel that only said "Loading …" at that moment was where
+// Steam's interface hung (freeze snapshots 11.12.).
+const cache: {
+  library: Folder | null;
+  systems: System[];
+  settings: Settings | null;
+  states: SaveState[];
+  statesDir: string;
+} = { library: null, systems: [], settings: null, states: [], statesDir: "~/DeckGlass/Save_States" };
+
+async function loadCache() {
+  const [l, s, st, sv] = await Promise.all([getLibrary(), getSystems(), getSettings(), getStates()]);
+  cache.library = l;
+  cache.systems = s;
+  cache.settings = st;
+  cache.states = sv;
+  getStatesDir()
+    .then((d) => (cache.statesDir = d.replace(/^\/home\/[^/]+/, "~")))
+    .catch(() => {});
+}
+
+// After a save state is chosen, the Quick Access menu should close so the game is visible. Steam
+// reopens the menu by itself after a dropdown choice, so the close waits until the menu is back
+// (the panel opened again) and the save state is loaded.
+let pendingClose = false;
+let closeTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleClose() {
+  if (closeTimer) clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
+    if (!pendingClose) return;
+    pendingClose = false;
+    Navigation.CloseSideMenus();
+  }, 400);
+}
+
 function Content() {
-  const [library, setLibrary] = useState<Folder | null>(null);
-  const [systems, setSystems] = useState<System[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [states, setStates] = useState<SaveState[]>([]);
-  const [statesDir, setStatesDir] = useState("~/DeckGlass/Save_States");
+  const [library, setLibraryState] = useState<Folder | null>(cache.library);
+  const [systems, setSystemsState] = useState<System[]>(cache.systems);
+  const [settings, setSettingsState] = useState<Settings | null>(cache.settings);
+  const [states, setStatesState] = useState<SaveState[]>(cache.states);
+  const [statesDir, setStatesDir] = useState(cache.statesDir);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(cache.settings?.last_error ?? null);
   const [px, setPx] = useState<number | null>(null); // manual pixel size being edited
+  // keep the cache in step with what the panel shows
+  const setLibrary = (l: Folder) => {
+    cache.library = l;
+    setLibraryState(l);
+  };
+  const setSystems = (v: System[]) => {
+    cache.systems = v;
+    setSystemsState(v);
+  };
+  const setStates = (v: SaveState[]) => {
+    cache.states = v;
+    setStatesState(v);
+  };
+  // the cache is updated right away, also when this panel was closed in the meantime (React skips
+  // state updates of a closed panel, the next one opens from the cache)
+  const setSettings = (v: Settings | null | ((prev: Settings | null) => Settings | null)) => {
+    const next = typeof v === "function" ? v(cache.settings) : v;
+    if (next) cache.settings = next;
+    setSettingsState(next);
+  };
 
   const run = async (fn: () => Promise<ApplyResult>) => {
     setBusy(true);
@@ -441,27 +499,39 @@ function Content() {
       setError(String(e));
     } finally {
       setBusy(false);
+      // the Quick Access menu may have closed and reopened during the action (dropdowns do that):
+      // the panel that is open now shows the result
+      notifyChanged();
     }
   };
 
+  // only redraws the panel when something really changed
   const refresh = async () => {
     const [st, sv] = await Promise.all([getSettings(), getStates()]);
-    setSettings(st);
-    setStates(sv);
+    if (JSON.stringify(st) !== JSON.stringify(cache.settings)) setSettings(st);
+    if (JSON.stringify(sv) !== JSON.stringify(cache.states)) setStates(sv);
     setError(st.last_error);
   };
 
   useEffect(() => {
+    // Opening the panel only refreshes the small settings data in the background. The shader library
+    // (re-read when "Choose Preset" opens), the systems list and gamescope are left alone, so nothing
+    // heavy runs and the panel does not change its layout while Steam opens the Quick Access menu.
     (async () => {
-      const [l, s] = await Promise.all([getLibrary(), getSystems()]);
-      setLibrary(l);
-      setSystems(s);
-      getStatesDir()
-        .then((d) => setStatesDir(d.replace(/^\/home\/[^/]+/, "~")))
-        .catch(() => {});
+      if (!cache.library || !cache.systems.length) {
+        const [l, s] = await Promise.all([getLibrary(), getSystems()]);
+        setLibrary(l);
+        setSystems(s);
+        getStatesDir()
+          .then((d) => {
+            cache.statesDir = d.replace(/^\/home\/[^/]+/, "~");
+            setStatesDir(cache.statesDir);
+          })
+          .catch(() => {});
+      }
       await refresh();
-      await run(() => reapply());
     })();
+    if (pendingClose) scheduleClose();
     const l = () => {
       refresh();
     };
@@ -501,9 +571,15 @@ function Content() {
 
 
   if (!settings || !library) {
+    // only before the very first answer from the backend; a button, so the panel always has
+    // something Steam can put the controller focus on
     return (
       <PanelSection>
-        <PanelSectionRow>Loading …</PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => {}}>
+            Loading …
+          </ButtonItem>
+        </PanelSectionRow>
       </PanelSection>
     );
   }
@@ -656,10 +732,12 @@ function Content() {
             selectedOption={settings.state}
             disabled={!states.length}
             onChange={async (o) => {
+              pendingClose = true;
               const target = states.find((s) => s.name === o.data)?.preset ?? null;
               await run(() =>
                 withNotice(!!settings.app_id || !settings.only_in_game, target, () => loadState(o.data))
               );
+              scheduleClose();
               await refresh();
             }}
           />
@@ -817,6 +895,8 @@ export default definePlugin(() => {
       .catch(() => {});
   };
   report();
+  loadCache().catch(() => {});
+  // game start/end: exactly as in 1.4.4
   const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
     setTimeout(report, 500);
   });
