@@ -31,4 +31,4 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 ## Freeze-Wächter 1.4.6 (11.12., Besitzer wollte ihn ausdrücklich)
 
 - Frontend schickt jede Sekunde `heartbeat`. Backend (`_FreezeWatch`, `_freeze_loop`) liest jede Sekunde die CPU-Zeit aller `steamwebhelper`-Prozesse aus /proc (Zombies ausgenommen). Eingriff nur, wenn das Frontend ≥ 8 s stumm ist UND steamwebhelper im Mittel der letzten 5 s ≥ FREEZE_CPU_CORES nutzt (max(1,5; min(2,5; 0,4 × CPU-Threads)), für andere SteamOS-Geräte). Dann SIGKILL an alle steamwebhelper; Steam baut seine Oberfläche neu auf (wie bei seinem eigenen „killing unresponsive browser“). Höchstens alle 60 s, und erst wieder nach einem neuen Heartbeat. Ruhezustand: Sprung zwischen CLOCK_BOOTTIME und monotonic setzt die Stille zurück.
-- Ungeprüft auf dem Gerät: ob Steam nach dem Beenden von außen genauso sauber neu aufbaut und das Spiel weiterläuft. Log „freeze watch: …“ zeigt jeden Schritt.
+- Auf dem Deck bestätigt (11.12., 16:38): Freeze erkannt und behoben, insgesamt etwa 10 s verloren. Log „freeze watch: …“ zeigt jeden Schritt.
