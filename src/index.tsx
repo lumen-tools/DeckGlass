@@ -880,24 +880,14 @@ export default definePlugin(() => {
   const report = () => {
     const app = Router.MainRunningApp as any;
     return setInGame(!!app, app ? String(app.appid) : null, app?.display_name ?? null)
-      .then(() => {
-        notifyChanged();
-        // keep the panel's cache current while it is closed (game, profile)
-        getSettings().then((st) => (cache.settings = st)).catch(() => {});
-      })
+      .then(() => notifyChanged())
       .catch(() => {});
   };
   report();
   loadCache().catch(() => {});
-  const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.((u: any) => {
-    if (u && u.bRunning === false) {
-      // The game has ended: take the shader off gamescope at once, before Steam brings its own
-      // interface back, instead of half a second later; the rest (panel data) follows when it is calm.
-      setInGame(false, null, null).catch(() => {});
-      setTimeout(report, 2000);
-    } else {
-      setTimeout(report, 500);
-    }
+  // game start/end: exactly as in 1.4.4
+  const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
+    setTimeout(report, 500);
   });
   return {
     name: "DeckGlass",
