@@ -673,20 +673,11 @@ def _xprop_set(value):
 # in a loop, steamwebhelper on several CPU cores); Steam ends it itself only after a long wait by
 # killing its browser ("killing unresponsive browser"), the game keeps running. DeckGlass' backend is a
 # process of its own and keeps running meanwhile: when the frontend (it runs inside Steam's interface)
-# has been silent for FREEZE_SILENT_S and steamwebhelper uses FREEZE_CPU_CORES or more, it ends the
-# browser itself, so Steam rebuilds its interface right away.
+# has been silent for FREEZE_PROBE_AFTER_S, it asks Steam's interface directly over Steam's debugger
+# connection (the one Decky depends on); no answer within FREEZE_PROBE_TIMEOUT_S: it ends the browser
+# itself, so Steam rebuilds its interface right away. No CPU rule: it works the same on every device.
 FREEZE_PROBE_AFTER_S = 3.0  # frontend heartbeat missing this long: ask Steam's interface directly
 FREEZE_PROBE_TIMEOUT_S = 3.0  # Steam's interface does not answer this long: it is hung, restart it
-FREEZE_SILENT_S = 8.0      # without the debugger connection: frontend silent this long and ...
-# steamwebhelper CPU (cores, mean of the last FREEZE_CPU_SAMPLES seconds). Not only the Steam Deck runs
-# SteamOS: 2.5 cores on the Deck (8 threads, about 4.5 used in a freeze) and larger machines, 40 % of
-# the threads on smaller ones (4 threads: 1.6), never below 1.5.
-try:
-    _THREADS = len(os.sched_getaffinity(0))
-except (AttributeError, OSError):
-    _THREADS = os.cpu_count() or 8
-FREEZE_CPU_CORES = max(1.5, min(2.5, 0.4 * _THREADS))
-FREEZE_CPU_SAMPLES = 5
 WEBHELPER = "steamwebhelper"
 
 
@@ -838,12 +829,11 @@ class _FreezeWatch:
         self.last_beat = None    # monotonic time of the last frontend heartbeat
         self.armed = False       # a heartbeat came since start / since the last restart
         self.last_action = -1e9
-        self.samples = []
-        self.prev = None         # (monotonic, boottime, ticks)
+        self.prev = None         # (monotonic, boottime)
         self.reported = False
         self.alive_checked = 0.0  # monotonic time Steam last answered a probe during this silence
         self.restarted = False    # set on a restart, reported to the next frontend (it returns to the game)
-        self.hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+        self.no_debugger_logged = False
 
     def beat(self):
         now = time.monotonic()
@@ -851,8 +841,7 @@ class _FreezeWatch:
             return  # a late heartbeat of the frontend that was just ended: not the rebuilt interface
         if not self.armed:
             logger.info("freeze watch: frontend heartbeat " + ("back" if self.last_beat else "received")
-                        + f", watching (asks Steam directly after {FREEZE_PROBE_AFTER_S:.0f} s of silence; "
-                        f"without that connection: {_THREADS} CPU threads, threshold {FREEZE_CPU_CORES:.1f} cores)")
+                        + f", watching (asks Steam's interface directly after {FREEZE_PROBE_AFTER_S:.0f} s of silence)")
         if self.reported and self.last_beat is not None:
             logger.info(f"freeze watch: frontend answered again after {now - self.last_beat:.1f} s")
         self.reported = False
@@ -863,33 +852,23 @@ class _FreezeWatch:
     def tick(self):
         """Called once a second (in a thread). Returns the pids to kill, or None."""
         mono, boot = time.monotonic(), time.clock_gettime(time.CLOCK_BOOTTIME)
-        ticks = _webhelper_ticks()
-        prev, self.prev = self.prev, (mono, boot, ticks)
+        prev, self.prev = self.prev, (mono, boot)
         if prev is None:
             return None
-        dt = mono - prev[0]
-        if (boot - prev[1]) - dt > 2.0:
-            # the Deck was asleep: the silence is not a freeze
+        if (boot - prev[1]) - (mono - prev[0]) > 2.0:
+            # the device was asleep: the silence is not a freeze
             logger.info("freeze watch: resumed from sleep")
-            self.samples.clear()
             if self.last_beat is not None:
                 self.last_beat = mono
             return None
-        if dt <= 0:
-            return None
-        used = sum(t - prev[2][pid] for pid, t in ticks.items() if pid in prev[2] and t >= prev[2][pid])
-        self.samples.append(used / self.hz / dt)
-        del self.samples[:-FREEZE_CPU_SAMPLES]
         if not self.armed or self.last_beat is None:
             return None
         silent = mono - self.last_beat
-        cores = sum(self.samples) / len(self.samples) if len(self.samples) >= 3 else 0.0
-        if silent < FREEZE_PROBE_AFTER_S or not ticks:
+        if silent < FREEZE_PROBE_AFTER_S:
             return None
         if not self.reported:
             self.reported = True
-            logger.info(f"freeze watch: frontend silent for {silent:.1f} s, steamwebhelper {cores:.1f} cores, "
-                        "asking Steam's interface")
+            logger.info(f"freeze watch: frontend silent for {silent:.1f} s, asking Steam's interface")
         if mono - self.alive_checked < 5.0:
             return None  # Steam answered a moment ago: ask again in a few seconds, not every second
         answer = _cef_probe(FREEZE_PROBE_TIMEOUT_S)
@@ -898,13 +877,14 @@ class _FreezeWatch:
                 logger.info("freeze watch: Steam's interface answers, only DeckGlass' frontend is silent: no restart")
             self.alive_checked = time.monotonic()
             return None
-        if answer is False:
-            why = f"no answer for {FREEZE_PROBE_TIMEOUT_S:.0f} s (frontend silent {silent:.1f} s, steamwebhelper {cores:.1f} cores)"
-        else:
-            # debugger connection not available: the earlier rule (silence and CPU) decides
-            if silent < FREEZE_SILENT_S or cores < FREEZE_CPU_CORES:
-                return None
-            why = f"frontend silent {silent:.1f} s, steamwebhelper {cores:.1f} cores (no debugger connection)"
+        if answer is None:
+            # Steam's debugger connection (Decky depends on it) is not reachable: no restart without proof
+            if not self.no_debugger_logged:
+                self.no_debugger_logged = True
+                logger.warning("freeze watch: Steam's debugger connection is not reachable, cannot check: no restart")
+            return None
+        self.no_debugger_logged = False
+        why = f"no answer for {FREEZE_PROBE_TIMEOUT_S:.0f} s (frontend silent {silent:.1f} s)"
         # no fixed cooldown (freezes can come right after each other): a restart is only possible again
         # after the rebuilt interface has sent a heartbeat (armed), which proves it is alive; that alone
         # rules out a restart loop
