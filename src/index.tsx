@@ -493,7 +493,7 @@ function Content() {
   const change = async (c: Partial<Settings>) => {
     const next = settings ? { ...settings, ...c } : null;
     setSettings(next);
-    // only the global switch and OLED defringe change nothing on a running shader's code path
+    // only "Only in games" and OLED defringe change nothing on a running shader's code path
     const recompiles = effectLive(next) && !("only_in_game" in c && Object.keys(c).length === 1);
     await run(() => withNotice(recompiles, next?.preset ?? null, () => updateSettings(c)));
     await refresh();
@@ -538,7 +538,6 @@ function Content() {
         <PanelSectionRow>
           <div style={{ fontSize: "11px", opacity: 0.6 }}>
             Turning the shader on/off or choosing another preset pauses the picture for a moment. Parameters apply live.
-            The shader pauses while Steam's interface is on screen (Quick Access menu, Steam menu, library …).
           </div>
         </PanelSectionRow>
         <PanelSectionRow>

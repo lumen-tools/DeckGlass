@@ -1563,12 +1563,6 @@ class Plugin:
                 # left over from before a restart of the Deck: that is not a crash
                 logger.info("ignoring crash guard from a previous boot")
             _clear_guard()
-        # 1.4.5: shading Steam's interface is experimental (it can freeze Steam's interface) and
-        # starts switched off once, also for whoever had it on before.
-        if not Plugin.settings.get("steam_ui_reset_145"):
-            Plugin.settings["only_in_game"] = True
-            Plugin.settings["steam_ui_reset_145"] = True
-            Plugin._save()
         # A globally applied shader (also on the Steam UI) starts switched off after a
         # restart, so a too coarse setting can never lock the user out.
         if not Plugin.settings.get("only_in_game", True) and Plugin.settings.get("enabled"):

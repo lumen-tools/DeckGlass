@@ -21,4 +21,4 @@ DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das 
 - Erkennung Menüs: `Router.WindowStore.GamepadUIMainWindowInstance.MenuStore.m_eOpenSideMenu` (1 Steam-Menü, 2 Schnellmenü) bzw. `IsAnySideMenuVisible()`, alle 50 ms gelesen. Der Vorversuch (Fensternamen/`document.hidden`) hat nie angeschlagen.
 - Steam-Oberfläche vor dem Spiel: Backend liest `GAMESCOPE_FOCUSED_APP` per `xprop -root -spy` (769 = Steam), zählt erst, nachdem das Spiel selbst einmal vorne war.
 - Pausieren läuft ohne Lock (`_pause_now`), damit eine laufende Konvertierung es nicht verzögert. Fortsetzen nach 1 s geschlossenen Menüs, mit Lock über `_apply`.
-- Einmalige Migration `steam_ui_reset_145`: „Also on Steam's interface“ wird beim Update auf aus gesetzt.
+- Sonst alles wie 1.4.4 (Besitzer ausdrücklich): nur Pause + Beschriftung des Schalters. Retro Crisis gehört ins ZIP (Release-Asset per curl von github.com/…/releases/download/ ladbar).
