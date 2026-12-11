@@ -422,15 +422,58 @@ function ParamDialog({
 
 // ------------------------------------------------------------------ side panel
 
+// Last known panel data. The panel renders from it at once when it opens, so it never shows a
+// placeholder without anything to focus: Steam returns the controller focus to the panel right
+// after a dropdown menu closes, and a panel that only said "Loading …" at that moment was where
+// Steam's interface hung (freeze snapshots 11.12.).
+const cache: {
+  library: Folder | null;
+  systems: System[];
+  settings: Settings | null;
+  states: SaveState[];
+  statesDir: string;
+} = { library: null, systems: [], settings: null, states: [], statesDir: "~/DeckGlass/Save_States" };
+
+async function loadCache() {
+  const [l, s, st, sv] = await Promise.all([getLibrary(), getSystems(), getSettings(), getStates()]);
+  cache.library = l;
+  cache.systems = s;
+  cache.settings = st;
+  cache.states = sv;
+  getStatesDir()
+    .then((d) => (cache.statesDir = d.replace(/^\/home\/[^/]+/, "~")))
+    .catch(() => {});
+}
+
 function Content() {
-  const [library, setLibrary] = useState<Folder | null>(null);
-  const [systems, setSystems] = useState<System[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [states, setStates] = useState<SaveState[]>([]);
-  const [statesDir, setStatesDir] = useState("~/DeckGlass/Save_States");
+  const [library, setLibraryState] = useState<Folder | null>(cache.library);
+  const [systems, setSystemsState] = useState<System[]>(cache.systems);
+  const [settings, setSettingsState] = useState<Settings | null>(cache.settings);
+  const [states, setStatesState] = useState<SaveState[]>(cache.states);
+  const [statesDir, setStatesDir] = useState(cache.statesDir);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(cache.settings?.last_error ?? null);
   const [px, setPx] = useState<number | null>(null); // manual pixel size being edited
+  // keep the cache in step with what the panel shows
+  const setLibrary = (l: Folder) => {
+    cache.library = l;
+    setLibraryState(l);
+  };
+  const setSystems = (v: System[]) => {
+    cache.systems = v;
+    setSystemsState(v);
+  };
+  const setStates = (v: SaveState[]) => {
+    cache.states = v;
+    setStatesState(v);
+  };
+  const setSettings = (v: Settings | null | ((prev: Settings | null) => Settings | null)) => {
+    setSettingsState((prev) => {
+      const next = typeof v === "function" ? v(prev) : v;
+      if (next) cache.settings = next;
+      return next;
+    });
+  };
 
   const run = async (fn: () => Promise<ApplyResult>) => {
     setBusy(true);
@@ -457,10 +500,20 @@ function Content() {
       setLibrary(l);
       setSystems(s);
       getStatesDir()
-        .then((d) => setStatesDir(d.replace(/^\/home\/[^/]+/, "~")))
+        .then((d) => {
+          cache.statesDir = d.replace(/^\/home\/[^/]+/, "~");
+          setStatesDir(cache.statesDir);
+        })
         .catch(() => {});
       await refresh();
-      await run(() => reapply());
+      // re-sends the current values to gamescope; no "Converting …" row for it, so the panel
+      // does not change its layout while it opens
+      try {
+        const r = await reapply();
+        if (!r.ok) setError(r.error ?? "Unknown error");
+      } catch (e) {
+        setError(String(e));
+      }
     })();
     const l = () => {
       refresh();
@@ -501,9 +554,15 @@ function Content() {
 
 
   if (!settings || !library) {
+    // only before the very first answer from the backend; a button, so the panel always has
+    // something Steam can put the controller focus on
     return (
       <PanelSection>
-        <PanelSectionRow>Loading …</PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => {}}>
+            Loading …
+          </ButtonItem>
+        </PanelSectionRow>
       </PanelSection>
     );
   }
@@ -813,10 +872,15 @@ export default definePlugin(() => {
   const report = () => {
     const app = Router.MainRunningApp as any;
     return setInGame(!!app, app ? String(app.appid) : null, app?.display_name ?? null)
-      .then(() => notifyChanged())
+      .then(() => {
+        notifyChanged();
+        // keep the panel's cache current while it is closed (game, profile)
+        getSettings().then((st) => (cache.settings = st)).catch(() => {});
+      })
       .catch(() => {});
   };
   report();
+  loadCache().catch(() => {});
   const reg = (window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
     setTimeout(report, 500);
   });
