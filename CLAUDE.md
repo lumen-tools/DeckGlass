@@ -1,6 +1,6 @@
 # DeckGlass – Hinweise für KI-Assistenten
 
-DeckGlass ist ein Decky-Plugin für das Steam Deck (basiert auf Reshadeck), das RetroArch-Shader (slang) über gamescope/ReShade auf das ganze Spielbild legt. Es ist von ShaderGlass (mausimus) inspiriert, enthält aber **keinen ShaderGlass-Code** und ist **nicht mit ShaderGlass verbunden**. Der Besitzer (lumen-tools) programmiert nicht selbst. Erkläre Entscheidungen verständlich und auf Deutsch.
+DeckGlass ist ein Decky-Plugin für SteamOS-Geräte (Steam Deck, Legion Go S, Steam Machine …; basiert auf Reshadeck), das RetroArch-Shader (slang) über gamescope/ReShade auf das ganze Spielbild legt. Es ist von ShaderGlass (mausimus) inspiriert, enthält aber **keinen ShaderGlass-Code** und ist **nicht mit ShaderGlass verbunden**. Der Besitzer (lumen-tools) programmiert nicht selbst. Erkläre Entscheidungen verständlich und auf Deutsch.
 
 ## Pflichtregeln
 

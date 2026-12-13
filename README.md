@@ -1,6 +1,6 @@
 # DeckGlass
 
-A Decky plugin that puts **RetroArch shaders (slang presets)** on top of the whole game image on the Steam Deck – for every game and emulator, not just inside RetroArch. Inspired by [ShaderGlass](https://github.com/mausimus/ShaderGlass), built on [Reshadeck](https://github.com/safijari/Reshadeck).
+A Decky plugin that puts **RetroArch shaders (slang presets)** on top of the whole game image on SteamOS devices (Steam Deck, Legion Go S, Steam Machine …) – for every game and emulator, not just inside RetroArch. Inspired by [ShaderGlass](https://github.com/mausimus/ShaderGlass), built on [Reshadeck](https://github.com/safijari/Reshadeck).
 
 **Comes with [Lola Retro](https://github.com/zoran123456/lola-retro)** – a CRT shader that simulates the whole analog chain (console video encoder → cable → TV decoder → electron beam → phosphor mask → glass), with ready-made presets for every classic system and TV. Built in and ready to use, next to Retro Crisis and the full RetroArch library.
 
@@ -8,7 +8,7 @@ A Decky plugin that puts **RetroArch shaders (slang presets)** on top of the who
 
 ## How it works
 
-gamescope can apply ReShade effects (`.fx`) to the image of the running game. DeckGlass converts RetroArch presets (`.slangp`) into such an effect, right on the Deck:
+gamescope can apply ReShade effects (`.fx`) to the image of the running game. DeckGlass converts RetroArch presets (`.slangp`) into such an effect, right on the device:
 
 ```
 .slangp/.slang ─► glslang ─► SPIR-V ─► SPIRV-Cross (HLSL) ─► slangfx ─► one ReShade .fx
@@ -29,7 +29,7 @@ Presets are picked in a file browser, like in RetroArch, with six top folders �
 - **Lola_Retro:** the [Lola Retro](https://github.com/zoran123456/lola-retro) presets by Zoki (MIT). Composite rainbow, dither blending, beam and phosphor mask – the whole CRT chain, not just scanlines.
   - **systems/curved** and **systems/flat:** one preset per system (NES, SNES, Mega Drive, PlayStation, N64, Saturn, Dreamcast, PS2, GameCube, Amiga, DOS PC, Arcade …) with the TV most people had for it. Start here.
   - **curved** and **flat:** the same by device (consumer TV on composite or SCART RGB, Trinitron, studio monitor, PC monitor, Amiga 1084S …).
-  - **lite** and **super-lite:** the same presets, about two and three times as fast. On the Steam Deck these are the best choice if a full preset stutters.
+  - **lite** and **super-lite:** the same presets, about two and three times as fast. On handhelds these are the best choice if a full preset stutters.
   - The HDR presets of Lola Retro are not included: they write HDR10 themselves, and the picture DeckGlass passes to gamescope is SDR, so they would look grey and flat.
 - **CRT_Vibe:** the **CRT Vibe** presets by [Vilithos](https://www.youtube.com/watch?v=ImigqkNQC98), made for ReShade and ported to slang for DeckGlass, WinGlass and MacGlass (repo folder `crt-vibe/`). A CRT look for **modern games**: crt-royale's phosphor mask, halation and bloom, a gently curved screen, sharpening and soft glow – the game stays sharp and keeps its colors.
   - Set **Manual** pixel size **1**: the presets work on the full picture, the mask is drawn on the screen's own pixels.
@@ -51,7 +51,7 @@ Presets are picked in a file browser, like in RetroArch, with six top folders �
 - **Parameters:** a separate dialog with all sliders of the preset; changes are applied when you press Apply or close it. Changes stay as long as you keep the shader – also across restarts – and reset when you choose another shader or save state.
 - **Save states:** store the shader, source resolution and all parameters under a name (e.g. `retro-crisis-ps2-dirty-1.5x`), load them from a dropdown, replace or delete them. Per-game settings remember the loaded save state. Each save state is a file in `~/DeckGlass/Save_States` – copy it to back it up or to use it on another Deck.
 - **OLED defringe (Deck OLED only):** the subpixel layout of some Deck OLED screens (Samsung panel) causes slight colour fringing that a small number of people notice. This switch adds a small correction pass – taken from Reshadeck's `DefringSamsungOLEDeck.fx` – on top of any shader, or on its own. It is hidden on the LCD model and off by default.
-- **Crash guard:** if gamescope crashes right after a shader is applied, the shader is turned off and a warning is shown. A normal restart of the Deck is not treated as a crash.
+- **Crash guard:** if gamescope crashes right after a shader is applied, the shader is turned off and a warning is shown. A normal restart of the device is not treated as a crash.
 
 ## Limitations
 
