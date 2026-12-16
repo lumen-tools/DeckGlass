@@ -26,9 +26,9 @@ from slangfx import preset as slangfx_preset  # noqa: E402
 
 # --- lumen-tools shared status (begin) ---
 # The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Mango Limiter, Decky Smooth Frames,
-# LS Deck, DeckGlass) tell each other what they do in which game, so that nothing runs twice.
+# Decky LS, Decky Glass) tell each other what they do in which game, so that nothing runs twice.
 # Every plugin writes ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
-#   {"plugin": "ls-deck", "name": "LS Deck", "time": <seconds since 1970>,
+#   {"plugin": "ls-deck", "name": "Decky LS", "time": <seconds since 1970>,
 #    "games": {"<appid>": {"frame_generation": true, "limit": 30, "output": 60, "scaling": false}}, ...}
 # "limit": the plugin holds this game's real frames at that rate (0: it does not limit them);
 # "output": frames per second on screen. A file older than SHARED_MAX_AGE seconds belongs to a
@@ -330,6 +330,8 @@ BUNDLED_SLANG = os.path.join(PLUGIN_DIR, "shaders", "shaders_slang")
 # Own presets: copy them (with their folders) here. References to RetroArch's shader
 # folder ("shaders_slang/...") are found in the bundled libretro shaders.
 CUSTOM_NAME = "Custom_Shaders"
+# The folder in the home directory keeps its name "DeckGlass" after the rename to Decky Glass (1.6.0):
+# custom shaders and save states stay where they are.
 CUSTOM_DIR = os.path.join(decky.DECKY_USER_HOME, "DeckGlass", CUSTOM_NAME)
 # earlier locations, moved into CUSTOM_DIR on start
 OLD_CUSTOM_DIRS = [os.path.join(decky.DECKY_USER_HOME, "deckglass-shaders"),           # before 0.8.1
@@ -898,7 +900,7 @@ class _FreezeWatch:
             if self.reloaded_at is not None:
                 logger.info("freeze watch: Steam's interface answers again after reloading it, no full restart")
             elif not self.alive_checked:
-                logger.info("freeze watch: Steam's interface answers, only DeckGlass' frontend is silent: no restart")
+                logger.info("freeze watch: Steam's interface answers, only Decky Glass' frontend is silent: no restart")
             self.alive_checked = time.monotonic()
             return None
         if answer is None:
@@ -1483,14 +1485,14 @@ class Plugin:
 
     @staticmethod
     def _tell_others():
-        """DeckGlass' part of the shared status: the shader on screen now (it costs GPU time, so the
+        """Decky Glass' part of the shared status: the shader on screen now (it costs GPU time, so the
         frame generation plugins can name it)."""
         s = Plugin._active()
         on = bool(s.get("enabled") and s.get("preset") and (Plugin.in_game or not Plugin.settings.get("only_in_game", True)))
         shader = s["preset"].rsplit("/", 1)[-1].rsplit(".", 1)[0] if on else ""
         games = {Plugin.app_id: {"shader": shader}} if Plugin.app_id and shader else {}
         try:
-            shared_write("deckglass", "DeckGlass", games, shader=shader)
+            shared_write("deckglass", "Decky Glass", games, shader=shader)
         except OSError:
             logger.exception("shared status")
 
@@ -1767,7 +1769,7 @@ class Plugin:
 
     async def set_paused(self, paused, held=False):
         """The frontend pauses the shader while the Quick Access menu, the Steam menu or one of
-        DeckGlass' dialogs is open. held: Steam's menu waits to open until this returns."""
+        Decky Glass' dialogs is open. held: Steam's menu waits to open until this returns."""
         if held:
             logger.info("menu held back until the shader is off")
         return await Plugin._set_pause_reason("menu", bool(paused))
@@ -1892,7 +1894,7 @@ class Plugin:
         Plugin.loop = asyncio.get_running_loop()
         Plugin.focus_stop = False
         threading.Thread(target=Plugin._focus_watch, name="deckglass-focus", daemon=True).start()
-        logger.info("DeckGlass ready")
+        logger.info("Decky Glass ready")
 
     async def _unload(self):
         shared_remove("deckglass")

@@ -118,7 +118,7 @@ jobs:
       - name: Check the zip
         if: steps.version.outputs.exists == 'false'
         run: |
-          ZIP="out/DeckGlass-${{ steps.version.outputs.version }}.zip"
+          ZIP="out/Decky-Glass-${{ steps.version.outputs.version }}.zip"
           unzip -l "$ZIP" > "$RUNNER_TEMP/list.txt"
           for f in DeckGlass/main.py DeckGlass/dist/index.js DeckGlass/plugin.json DeckGlass/LICENSE \
                    DeckGlass/slangfx/bin/glslang DeckGlass/slangfx/bin/spirv-cross DeckGlass/shaders/rc/LICENSE \
@@ -142,7 +142,7 @@ jobs:
           FLAGS="--draft"
           # versions with a suffix (0.3.0-beta, 1.0.0-rc1) are pre-releases
           case "$VERSION" in *-*) FLAGS="--draft --prerelease" ;; esac
-          gh release create "v$VERSION" "out/DeckGlass-$VERSION.zip" \
+          gh release create "v$VERSION" "out/Decky-Glass-$VERSION.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Version $VERSION" --notes-file "release-notes/$VERSION.md" $FLAGS
         env:

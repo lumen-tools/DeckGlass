@@ -3,7 +3,7 @@
 A CRT look for **modern, high-resolution games**: phosphor mask, glow and a gently curved screen,
 without blurring the game or changing its colors. These are the **CRT Vibe** presets by
 **Vilithos** ([video](https://www.youtube.com/watch?v=ImigqkNQC98)), made for ReShade, ported to
-RetroArch's slang format so they run in DeckGlass, WinGlass and MacGlass.
+RetroArch's slang format so they run in Decky Glass, WinGlass and MacGlass.
 
 **Use Pixel Size 1.** The presets work on the full-resolution picture: the mask is drawn
 on the screen's own pixels (2.5 to 5 pixels per color triad), so the game stays sharp.

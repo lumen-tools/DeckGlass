@@ -5,7 +5,10 @@
 # https://github.com/zoran123456/lola-retro (its shaders/lola-retro folder is bundled without the HDR presets).
 set -euo pipefail
 cd "$(dirname "$0")"
-NAME=$(python3 -c 'import json;print(json.load(open("plugin.json"))["name"])')
+# Folder inside the zip: the plugin's technical name. It stays "DeckGlass" after the rename to Decky Glass
+# (1.6.0): Decky keys the settings directory by this folder, so an update keeps every setting.
+NAME=DeckGlass
+ZIP_NAME=Decky-Glass
 VER=$(python3 -c 'import json;print(json.load(open("package.json"))["version"])')
 STAGE=$(mktemp -d)/$NAME
 mkdir -p "$STAGE/shaders"
@@ -34,6 +37,6 @@ find "$STAGE/shaders" \( -name '__MACOSX' -o -name '._*' -o -name '.DS_Store' \)
 find "$STAGE" -name '__pycache__' -type d -prune -exec rm -rf {} +
 chmod 755 "$STAGE/slangfx/bin/"*
 mkdir -p out
-rm -f "out/$NAME-$VER.zip"
-(cd "$(dirname "$STAGE")" && zip -qr9 - "$NAME") > "out/$NAME-$VER.zip"
-ls -la "out/$NAME-$VER.zip"
+rm -f "out/$ZIP_NAME-$VER.zip"
+(cd "$(dirname "$STAGE")" && zip -qr9 - "$NAME") > "out/$ZIP_NAME-$VER.zip"
+ls -la "out/$ZIP_NAME-$VER.zip"

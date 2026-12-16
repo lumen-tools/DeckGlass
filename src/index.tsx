@@ -850,7 +850,7 @@ function Content() {
 
 // ------------------------------------------------------------------ pause while Steam's menus are open
 
-// DeckGlass' own dialogs (presets, parameters, systems, save) keep the shader paused while open
+// Decky Glass' own dialogs (presets, parameters, systems, save) keep the shader paused while open
 let openDialogs = 0;
 function usePauseWhileOpen() {
   useEffect(() => {
@@ -1028,8 +1028,8 @@ export default definePlugin(() => {
     setTimeout(report, 500);
   });
   return {
-    name: "DeckGlass",
-    titleView: <div className={staticClasses.Title}>DeckGlass</div>,
+    name: "Decky Glass",
+    titleView: <div className={staticClasses.Title}>Decky Glass</div>,
     content: <Content />,
     icon: <MdMonitor />,
     onDismount() {
