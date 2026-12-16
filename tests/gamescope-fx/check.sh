@@ -3,7 +3,7 @@
 # (Joshua-Ashton/reshade at the commit gamescope pins), with gamescope's macros.
 # gamescope rejects an effect on any compiler message, so every message is a failure.
 #   tests/gamescope-fx/check.sh <work-dir> <preset.slangp>...
-# Each preset is converted the way DeckGlass does it (here with pixel size 4).
+# Each preset is converted the way Decky Glass does it (here with pixel size 4).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 WORK=$1; shift

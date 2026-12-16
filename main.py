@@ -25,7 +25,7 @@ from slangfx import build as slangfx_build  # noqa: E402
 from slangfx import preset as slangfx_preset  # noqa: E402
 
 # --- lumen-tools shared status (begin) ---
-# The Decky plugins by lumen-tools (Steadyframe Limiter, Decky Mango Limiter, Decky Smooth Frames,
+# The Decky plugins by lumen-tools (Decky Mango Limiter, Decky Smooth Frames,
 # Decky LS, Decky Glass) tell each other what they do in which game, so that nothing runs twice.
 # Every plugin writes ~/.local/share/lumen-tools/deck/<plugin>.json and reads the files of the others:
 #   {"plugin": "ls-deck", "name": "Decky LS", "time": <seconds since 1970>,
@@ -348,7 +348,7 @@ LIBRARIES = [
     ("Lola_Retro", os.path.join(PLUGIN_DIR, "shaders", "lola-retro")),
     # CRT Vibe by Vilithos, ported from ReShade (repo folder crt-vibe/), for modern games at pixel size 1
     ("CRT_Vibe", os.path.join(PLUGIN_DIR, "shaders", "crt-vibe")),
-    # Extra presets shipped with DeckGlass (e.g. FakeHDR), from the repo's extras/ folder.
+    # Extra presets shipped with Decky Glass (e.g. FakeHDR), from the repo's extras/ folder.
     ("Extras", os.path.join(PLUGIN_DIR, "shaders", "extras")),
     (CUSTOM_NAME, CUSTOM_DIR),
 ]
@@ -571,7 +571,7 @@ def _reshade_set_uniforms(values):
 
 # gamescope runs the effect only when it draws a new frame. When the picture stops changing
 # (an idle Steam menu), no new frame comes, and an effect that compares frames (Motion Blur)
-# would keep showing the blur of the last movement. While such an effect is on, DeckGlass
+# would keep showing the blur of the last movement. While such an effect is on, Decky Glass
 # asks gamescope to draw again 3 times per second: each request sets an unused runtime
 # uniform, which makes gamescope repaint. Two repaints of a still picture clear the blur.
 REPAINT_HZ = 3  # few, so the extra frames rarely collide with a game's own frames
@@ -673,7 +673,7 @@ def _xprop_set(value):
 # ---------------------------------------------------------------------- Steam interface freeze
 # Steam's interface sometimes hangs for a minute or longer when the Quick Access menu opens (focus code
 # in a loop, steamwebhelper on several CPU cores); Steam ends it itself only after a long wait by
-# killing its browser ("killing unresponsive browser"), the game keeps running. DeckGlass' backend is a
+# killing its browser ("killing unresponsive browser"), the game keeps running. Decky Glass' backend is a
 # process of its own and keeps running meanwhile: when the frontend (it runs inside Steam's interface)
 # has been silent for FREEZE_PROBE_AFTER_S, it asks Steam's interface directly over Steam's debugger
 # connection (the one Decky depends on); no answer within FREEZE_PROBE_TIMEOUT_S: first it reloads only
@@ -1327,7 +1327,7 @@ class Plugin:
             "app_name": Plugin.app_name,
             "profile_active": a is not Plugin.settings,
             "profile_count": len(Plugin.settings.get("profiles") or {}),
-            # Decky Smooth Frames or LS Deck generating frames in this game (from the shared status)
+            # Decky Smooth Frames or Decky LS generating frames in this game (from the shared status)
             "frame_generation_by": [g.get("name") or g.get("plugin") for g in shared_game("deckglass", Plugin.app_id)
                                     if g.get("frame_generation")] if Plugin.app_id else [],
         })

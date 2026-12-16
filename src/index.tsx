@@ -57,7 +57,7 @@ type Settings = {
   app_name: string | null;
   profile_active: boolean;
   profile_count: number; // games with their own settings
-  frame_generation_by: string[]; // Decky Smooth Frames / LS Deck generate frames in this game
+  frame_generation_by: string[]; // Decky Smooth Frames / Decky LS generate frames in this game
 };
 type ApplyResult = { ok: boolean; error?: string; warning?: string | null; params: Param[] };
 

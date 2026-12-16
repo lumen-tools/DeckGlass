@@ -102,7 +102,7 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         # gamescope silently ignores an effect its ReShade compiler rejects, so every bundled
         # Lola Retro system preset, samples of the others and every CRT Vibe preset must compile
-        # (as DeckGlass converts them)
+        # (as Decky Glass converts them)
         run: |
           L="$RUNNER_TEMP/lola-retro/shaders/lola-retro"
           tests/gamescope-fx/check.sh "$RUNNER_TEMP/gamescope-fx" extras/FakeHDR.slangp extras/MotionBlur.slangp crt-vibe/*.slangp
