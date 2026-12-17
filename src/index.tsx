@@ -1,20 +1,5 @@
-import {
-  ButtonItem,
-  ConfirmModal,
-  DialogButton,
-  Dropdown,
-  DropdownOption,
-  Focusable,
-  ModalRoot,
-  PanelSection,
-  PanelSectionRow,
-  Router,
-  SliderField,
-  TextField,
-  ToggleField,
-  showModal,
-  staticClasses,
-} from "@decky/ui";
+import { ConfirmModal, DropdownOption, Focusable, ModalRoot, PanelSection, PanelSectionRow, Router, SliderField, TextField, ToggleField, showModal, staticClasses } from "@decky/ui";
+import { ButtonItem, DialogButton, Dropdown } from "./menufocus";
 import { callable, definePlugin } from "@decky/api";
 import { useEffect, useState } from "react";
 import { MdMonitor } from "react-icons/md";
@@ -441,7 +426,10 @@ function ParamDialog({
           borderTop: "1px solid rgba(255,255,255,0.15)",
         }}
       >
-        <DialogButton disabled={!dirty} onClick={apply}>
+        {/* not disabled when nothing is pending: pressing Apply empties the list, and a button that is
+            disabled by its own press loses the focus – since Steam's client update of 16.12.2026 Steam
+            then gives the press to the next button, "Reset all". With nothing pending a press does nothing. */}
+        <DialogButton onClick={apply}>
           {dirty ? `Apply (${Object.keys(pending).length})` : "Apply"}
         </DialogButton>
         <DialogButton
